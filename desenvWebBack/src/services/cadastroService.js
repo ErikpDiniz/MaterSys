@@ -1,30 +1,37 @@
 const bcrypt = require("bcryptjs");
+
 function erro(mensagem, status = 400) { return Object.assign(new Error(mensagem), { status }); }
+
 function id(valor) {
   if (!/^[1-9]\d*$/.test(String(valor)) || (!Number.isSafeInteger(Number(valor)) || Number(valor) > 2147483647)) throw erro("Identificador inválido.");
   return Number(valor);
 }
+
 function texto(valor, campo, max, vazio = false) {
   if (typeof valor !== "string" || (!vazio && !valor.trim()) || valor.trim().length > max) throw erro(campo + " inválido.");
   return valor.trim();
 }
+
 function dinheiro(valor) {
   if (!/^(0|[1-9]\d{0,7})(\.\d{1,2})?$/.test(String(valor))) throw erro("Informe um valor positivo com até duas casas decimais.");
   return Number(valor).toFixed(2);
 }
+
 function data(valor, campo) {
   if (typeof valor !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(valor)
     || Number.isNaN(Date.parse(valor)) || new Date(valor).toISOString().slice(0, 10) !== valor) throw erro(campo + " inválida.");
   return valor;
 }
+
 function booleano(valor) { if (typeof valor !== "boolean") throw erro("Ativo deve ser verdadeiro ou falso."); return valor; }
 
-module.exports = function criarCadastroService({ Usuario, Plano, Contrato }) {
+module.exports = function criarCadastroService({ Usuario, Aluno, Treinador, Plano, Contrato, sequelize }) {
   async function buscar(model, valor) {
     const registro = await model.findByPk(id(valor));
     if (!registro) throw erro("Registro não encontrado.", 404);
     return registro;
   }
+
   async function dadosUsuario(body, novo) {
     const d = {};
     if (novo || body.nome !== undefined) d.nome = texto(body.nome, "Nome", 255);
@@ -40,6 +47,27 @@ module.exports = function criarCadastroService({ Usuario, Plano, Contrato }) {
     if (body.ativo !== undefined) d.ativo = booleano(body.ativo);
     return d;
   }
+
+  // Validações específicas para Aluno
+  function dadosAluno(body, novo) {
+    const d = {};
+    if (novo || body.matricula !== undefined) d.matricula = texto(body.matricula, "Matrícula", 50);
+    if (novo || body.nascimento !== undefined) d.nascimento = data(body.nascimento, "Data de nascimento");
+    if (body.telefone !== undefined) d.telefone = body.telefone ? texto(body.telefone, "Telefone", 20, true) : null;
+    if (novo || body.data_ingresso !== undefined) d.data_ingresso = data(body.data_ingresso, "Data de ingresso");
+    if (body.situacao !== undefined) d.situacao = texto(body.situacao, "Situação", 50);
+    return d;
+  }
+
+  // Validações específicas para Treinador
+  function dadosTreinador(body, novo) {
+    const d = {};
+    if (novo || body.especializacao !== undefined) d.especializacao = texto(body.especializacao, "Especialização", 100);
+    if (body.apresentacao !== undefined) d.apresentacao = body.apresentacao ? texto(body.apresentacao, "Apresentação", 5000, true) : null;
+    if (novo || body.data_ingresso !== undefined) d.data_ingresso = data(body.data_ingresso, "Data de ingresso");
+    return d;
+  }
+
   function dadosPlano(body, novo) {
     const d = {};
     if (novo || body.nome !== undefined) d.nome = texto(body.nome, "Nome", 100);
@@ -49,6 +77,7 @@ module.exports = function criarCadastroService({ Usuario, Plano, Contrato }) {
     if (body.ativo !== undefined) d.ativo = booleano(body.ativo);
     return d;
   }
+
   async function dadosContrato(body, atual) {
     const novo = !atual;
     const d = {};
@@ -76,10 +105,15 @@ module.exports = function criarCadastroService({ Usuario, Plano, Contrato }) {
     if (body.observacoes !== undefined) d.observacoes = texto(body.observacoes, "Observações", 5000, true);
     return d;
   }
-  const includes = [
+
+  const includesContrato = [
     { model: Usuario, as: "aluno", attributes: ["id", "nome", "email"] },
     { model: Plano, as: "plano" },
   ];
+
+  const includesAluno = [{ model: Usuario, as: "usuario", attributes: ["id", "nome", "email", "perfil", "ativo"] }];
+  const includesTreinador = [{ model: Usuario, as: "usuario", attributes: ["id", "nome", "email", "perfil", "ativo"] }];
+
   return {
     id, buscar,
     usuarios: {
@@ -101,6 +135,64 @@ module.exports = function criarCadastroService({ Usuario, Plano, Contrato }) {
         await usuario.destroy();
       },
     },
+    alunos: {
+      listar: () => Aluno.findAll({ include: includesAluno, order: [["id", "ASC"]] }),
+      obter: (valor) => Aluno.findByPk(id(valor), { include: includesAluno }).then(res => { if (!res) throw erro("Aluno não encontrado.", 404); return res; }),
+      async criar(body) {
+        const usuario = await buscar(Usuario, body.usuario_id);
+        if (usuario.perfil !== "ALUNO") throw erro("Selecione uma conta com perfil ALUNO.");
+        const d = dadosAluno(body, true);
+        d.usuario_id = usuario.id;
+        const aluno = await Aluno.create(d);
+        return Aluno.findByPk(aluno.id, { include: includesAluno });
+      },
+      async atualizar(valor, body) {
+        const aluno = await Aluno.findByPk(id(valor));
+        if (!aluno) throw erro("Aluno não encontrado.", 404);
+        const d = dadosAluno(body, false);
+        if (body.usuario_id !== undefined) {
+          const usuario = await buscar(Usuario, body.usuario_id);
+          if (usuario.perfil !== "ALUNO") throw erro("Selecione uma conta com perfil ALUNO.");
+          d.usuario_id = usuario.id;
+        }
+        await aluno.update(d);
+        return Aluno.findByPk(aluno.id, { include: includesAluno });
+      },
+      async excluir(valor) {
+        const aluno = await Aluno.findByPk(id(valor));
+        if (!aluno) throw erro("Aluno não encontrado.", 404);
+        await aluno.destroy();
+      }
+    },
+    treinadores: {
+      listar: () => Treinador.findAll({ include: includesTreinador, order: [["id", "ASC"]] }),
+      obter: (valor) => Treinador.findByPk(id(valor), { include: includesTreinador }).then(res => { if (!res) throw erro("Treinador não encontrado.", 404); return res; }),
+      async criar(body) {
+        const usuario = await buscar(Usuario, body.usuario_id);
+        if (usuario.perfil !== "TREINADOR") throw erro("Selecione uma conta com perfil TREINADOR.");
+        const d = dadosTreinador(body, true);
+        d.usuario_id = usuario.id;
+        const treinador = await Treinador.create(d);
+        return Treinador.findByPk(treinador.id, { include: includesTreinador });
+      },
+      async atualizar(valor, body) {
+        const treinador = await Treinador.findByPk(id(valor));
+        if (!treinador) throw erro("Treinador não encontrado.", 404);
+        const d = dadosTreinador(body, false);
+        if (body.usuario_id !== undefined) {
+          const usuario = await buscar(Usuario, body.usuario_id);
+          if (usuario.perfil !== "TREINADOR") throw erro("Selecione uma conta com perfil TREINADOR.");
+          d.usuario_id = usuario.id;
+        }
+        await treinador.update(d);
+        return Treinador.findByPk(treinador.id, { include: includesTreinador });
+      },
+      async excluir(valor) {
+        const treinador = await Treinador.findByPk(id(valor));
+        if (!treinador) throw erro("Treinador não encontrado.", 404);
+        await treinador.destroy();
+      }
+    },
     planos: {
       listar: () => Plano.findAll({ order: [["id", "ASC"]] }),
       obter: (valor) => buscar(Plano, valor),
@@ -114,10 +206,10 @@ module.exports = function criarCadastroService({ Usuario, Plano, Contrato }) {
     contratos: {
       listar: (usuario) => Contrato.findAll({
         where: usuario.perfil === "ADMIN" ? {} : { usuario_id: usuario.id },
-        include: includes, order: [["id", "ASC"]],
+        include: includesContrato, order: [["id", "ASC"]],
       }),
       async obter(valor, usuario) {
-        const contrato = await Contrato.findByPk(id(valor), { include: includes });
+        const contrato = await Contrato.findByPk(id(valor), { include: includesContrato });
         if (!contrato || (usuario.perfil !== "ADMIN" && contrato.usuario_id !== usuario.id)) throw erro("Contrato não encontrado.", 404);
         return contrato;
       },
