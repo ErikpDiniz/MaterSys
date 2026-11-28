@@ -32,7 +32,10 @@ module.exports = (sequelize, DataTypes) => {
   }, {
     sequelize,
     modelName: 'Treinador',
-    tableName: 'treinadores'
+    tableName: 'treinadores',
+    timestamps: true,
+    createdAt: 'created_at',
+    updatedAt: 'updated_at'
   });
 
   return Treinador;
