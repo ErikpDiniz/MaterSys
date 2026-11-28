@@ -2,13 +2,13 @@ const { Router } = require("express");
 module.exports = (modelos) => {
   const router = Router();
   const auth = require("../services/authService")(modelos);
-  const { autenticar, administrador } = require("../middlewares/autenticacao")(auth);
+  const { autenticar, administrador } = require("../middlewares/auth")(auth);
   const servicos = require("../services/cadastroService")(modelos);
   router.use(require("./authRoutes")(auth));
   router.use(autenticar);
   router.get("/auth/me", (req, res) => res.json({ usuario: req.usuario }));
 
-  for (const nome of ["usuarios", "planos", "contratos"]) {
+  for (const nome of ["usuarios", "planos", "contratos", "alunos", "treinadores"]) {
     const recurso = Router();
     const servico = servicos[nome];
     if (nome === "usuarios") recurso.use(administrador);
