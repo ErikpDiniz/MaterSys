@@ -25,7 +25,7 @@ function data(valor, campo) {
 
 function booleano(valor) { if (typeof valor !== "boolean") throw erro("Ativo deve ser verdadeiro ou falso."); return valor; }
 
-module.exports = function criarCadastroService({ Usuario, Aluno, Treinador, Plano, Contrato, sequelize }) {
+module.exports = function criarCadastroService({ Usuario, Aluno, Treinador, Plano, Contrato, Modalidade, Turma, Inscricao, sequelize }) {
   async function buscar(model, valor) {
     const registro = await model.findByPk(id(valor));
     if (!registro) throw erro("Registro não encontrado.", 404);
@@ -105,6 +105,62 @@ module.exports = function criarCadastroService({ Usuario, Aluno, Treinador, Plan
     if (body.observacoes !== undefined) d.observacoes = texto(body.observacoes, "Observações", 5000, true);
     return d;
   }
+
+  function dadosModalidade(body, novo) {
+    const d = {};
+    if (novo || body.nome !== undefined) d.nome = texto(body.nome, "Nome", 100);
+    if (body.descricao !== undefined) d.descricao = body.descricao ? texto(body.descricao, "Descrição", 5000, true) : "";
+    return d;
+  }
+
+  function dadosTurma(body, novo) {
+    const d = {};
+    if (novo || body.nivel !== undefined) d.nivel = texto(body.nivel, "Nível", 50);
+    if (novo || body.capacidade !== undefined) {
+      if (!/^[1-9]\d*$/.test(String(body.capacidade)) || Number(body.capacidade) < 1) throw erro("Capacidade deve ser um número inteiro positivo.");
+      d.capacidade = Number(body.capacidade);
+    }
+    if (novo || body.local !== undefined) d.local = texto(body.local, "Local", 255);
+    if (novo || body.horario_semanal !== undefined) d.horario_semanal = body.horario_semanal ? texto(body.horario_semanal, "Horário semanal", 5000, true) : "";
+    return d;
+  }
+
+  async function dadosTurmaRelacoes(body, novo, d) {
+    if (novo || body.modalidade_id !== undefined) {
+      const modalidade = await buscar(Modalidade, body.modalidade_id);
+      d.modalidade_id = modalidade.id;
+    }
+    if (novo || body.treinador_id !== undefined) {
+      const treinador = await buscar(Treinador, body.treinador_id);
+      d.treinador_id = treinador.id;
+    }
+    return d;
+  }
+
+  async function dadosInscricao(body, novo) {
+    const d = {};
+    if (novo || body.aluno_id !== undefined) {
+      const aluno = await buscar(Aluno, body.aluno_id);
+      d.aluno_id = aluno.id;
+    }
+    if (novo || body.turma_id !== undefined) {
+      const turma = await buscar(Turma, body.turma_id);
+      d.turma_id = turma.id;
+    }
+    if (novo || body.data_inscricao !== undefined) d.data_inscricao = data(body.data_inscricao, "Data da inscrição");
+    if (body.situacao !== undefined) d.situacao = texto(body.situacao, "Situação", 50);
+    return d;
+  }
+
+  const includesTurma = [
+    { model: Modalidade, as: "modalidade" },
+    { model: Treinador, as: "treinador", include: [{ model: Usuario, as: "usuario", attributes: ["id", "nome", "email"] }] },
+  ];
+
+  const includesInscricao = [
+    { model: Aluno, as: "aluno", include: [{ model: Usuario, as: "usuario", attributes: ["id", "nome", "email"] }] },
+    { model: Turma, as: "turma", include: [{ model: Modalidade, as: "modalidade" }] },
+  ];
 
   const includesContrato = [
     { model: Usuario, as: "aluno", attributes: ["id", "nome", "email"] },
@@ -219,6 +275,63 @@ module.exports = function criarCadastroService({ Usuario, Aluno, Treinador, Plan
         return contrato.update(await dadosContrato(body, contrato));
       },
       async excluir(valor) { await (await buscar(Contrato, valor)).destroy(); },
+    },
+    modalidades: {
+      listar: () => Modalidade.findAll({ order: [["id", "ASC"]] }),
+      obter: (valor) => buscar(Modalidade, valor),
+      criar: async (body) => Modalidade.create(dadosModalidade(body, true)),
+      async atualizar(valor, body) {
+        const modalidade = await buscar(Modalidade, valor);
+        return modalidade.update(dadosModalidade(body, false));
+      },
+      async excluir(valor) { await (await buscar(Modalidade, valor)).destroy(); },
+    },
+    turmas: {
+      listar: () => Turma.findAll({ include: includesTurma, order: [["id", "ASC"]] }),
+      obter: (valor) => Turma.findByPk(id(valor), { include: includesTurma }).then(res => { if (!res) throw erro("Turma não encontrada.", 404); return res; }),
+      async criar(body) {
+        const d = dadosTurma(body, true);
+        await dadosTurmaRelacoes(body, true, d);
+        const turma = await Turma.create(d);
+        return Turma.findByPk(turma.id, { include: includesTurma });
+      },
+      async atualizar(valor, body) {
+        const turma = await Turma.findByPk(id(valor));
+        if (!turma) throw erro("Turma não encontrada.", 404);
+        const d = dadosTurma(body, false);
+        await dadosTurmaRelacoes(body, false, d);
+        await turma.update(d);
+        return Turma.findByPk(turma.id, { include: includesTurma });
+      },
+      async excluir(valor) {
+        const turma = await Turma.findByPk(id(valor));
+        if (!turma) throw erro("Turma não encontrada.", 404);
+        await turma.destroy();
+      },
+    },
+    inscricoes: {
+      listar: (usuario) => Inscricao.findAll({
+        where: usuario.perfil === "ADMIN" ? {} : { aluno_id: usuario.id },
+        include: includesInscricao, order: [["id", "ASC"]],
+      }),
+      async obter(valor, usuario) {
+        const inscricao = await Inscricao.findByPk(id(valor), { include: includesInscricao });
+        if (!inscricao) throw erro("Inscrição não encontrada.", 404);
+        if (usuario.perfil !== "ADMIN" && inscricao.aluno?.usuario_id !== usuario.id) throw erro("Inscrição não encontrada.", 404);
+        return inscricao;
+      },
+      criar: async (body) => {
+        const d = await dadosInscricao(body, true);
+        const inscricao = await Inscricao.create(d);
+        return Inscricao.findByPk(inscricao.id, { include: includesInscricao });
+      },
+      async atualizar(valor, body) {
+        const inscricao = await buscar(Inscricao, valor);
+        const d = await dadosInscricao(body, false);
+        await inscricao.update(d);
+        return Inscricao.findByPk(inscricao.id, { include: includesInscricao });
+      },
+      async excluir(valor) { await (await buscar(Inscricao, valor)).destroy(); },
     },
   };
 };
