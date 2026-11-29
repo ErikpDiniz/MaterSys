@@ -76,8 +76,9 @@ export default function Home() {
       for (const nome of camposData) if (nome in body) body[nome] = converterData(body[nome]);
       if (body.data_inicio && body.data_fim && body.data_fim < body.data_inicio) throw new Error("A data de término deve ser igual ou posterior à de início.");
     } catch (error) { setErro(error.message); return; }
+
     setSalvando(true);
-    for (const key of ["id", "created_at", "updated_at", "aluno", "plano", "usuario"]) delete body[key];
+    for (const key of ["id", "created_at", "updated_at", "aluno", "plano", "usuario", "modalidade", "treinador", "turma"]) delete body[key];
 
     if (aba === "usuarios" && edicao && !body.senha) delete body.senha;
     if (aba === "alunos") {
@@ -94,7 +95,6 @@ export default function Home() {
       body.data_assinatura = body.data_assinatura || null;
       if (body.valor_mensal === "") delete body.valor_mensal;
     }
-
     if (aba === "turmas") {
       body.modalidade_id = Number(body.modalidade_id);
       body.treinador_id = Number(body.treinador_id);
@@ -154,7 +154,7 @@ export default function Home() {
         <div>
           <p className="eyebrow red">SEU ESPAÇO NA IRONGATE</p>
           <h1>{titulos[aba]}</h1>
-          <p className="muted">{admin ? "Gerencie os cadastros da academia." : "Consulte os planos e seus contratos."}</p>
+          <p className="muted">{admin ? "Gerencie os cadastros da academia." : aba === "inscricoes" ? "Consulte suas inscrições nas turmas." : aba === "turmas" ? "Veja as turmas disponíveis na academia." : aba === "modalidades" ? "Modalidades oferecidas pela academia." : aba === "contratos" ? "Consulte seus contratos." : "Consulte os planos disponíveis."}</p>
         </div>
         {admin && !form && <button className="primary" disabled={carregando} onClick={() => abrir()}>+ Novo registro</button>}
       </header>
@@ -216,7 +216,7 @@ export default function Home() {
 
                 {aba === "turmas" && <>
                   {select("modalidade_id", "Modalidade", dados.modalidades.map(m => [m.id, m.nome]))}
-                  {select("treinador_id", "Treinador", dados.treinadores.map(t => [t.id, t.usuario?.nome || `Treinador #${t.id}`]))}
+                  {select("treinador_id", "Treinador", (dados.treinadores || []).map(t => [t.id, t.usuario?.nome || `Treinador #${t.id}`]))}
                   {input("nivel", "Nível", "text", true, { maxLength: 50 })}
                   {input("capacidade", "Capacidade (vagas)", "number", true, { min: 1, step: 1 })}
                   {input("local", "Local", "text", true, { maxLength: 255 })}
@@ -244,7 +244,7 @@ export default function Home() {
       ) : carregando ? <p role="status">Carregando cadastros…</p> : <>
         <div className="section-info"><span>{linhas.length} {linhas.length === 1 ? "registro" : "registros"}</span><button className="text-button" onClick={carregar}>Atualizar</button></div>
         {!linhas.length ? (
-          <div className="empty-state"><h2>Nenhum registro por aqui</h2><p className="muted">{admin ? "Comece adicionando um novo cadastro." : "Seus contratos aparecerão aqui após o cadastro pela academia."}</p></div>
+          <div className="empty-state"><h2>Nenhum registro por aqui</h2><p className="muted">{admin ? "Comece adicionando um novo cadastro." : aba === "inscricoes" ? "Suas inscrições aparecerão aqui após o cadastro pela academia." : aba === "turmas" ? "Nenhuma turma disponível no momento." : aba === "modalidades" ? "Nenhuma modalidade cadastrada." : aba === "contratos" ? "Seus contratos aparecerão aqui após o cadastro pela academia." : "Nenhum plano disponível no momento."}</p></div>
         ) : (
           <div className="records">
             {linhas.map(registro => (

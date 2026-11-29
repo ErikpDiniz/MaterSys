@@ -6,7 +6,7 @@ const modelos = require("../src/models");
 const { criarApp } = require("../src/app");
 const bcrypt = require("bcryptjs");
 
-test("Integração PostgreSQL: login, permissões e CRUD das três entidades", { skip: !process.env.DB_NAME, timeout: 60000 }, async t => {
+test("Integração PostgreSQL: login, permissões e CRUD de todas as entidades", { skip: !process.env.DB_NAME, timeout: 60000 }, async t => {
   const server = criarApp(modelos).listen(0, "127.0.0.1");
   await once(server, "listening");
   const base = "http://127.0.0.1:" + server.address().port;

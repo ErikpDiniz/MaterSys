@@ -23,8 +23,9 @@ module.exports = (sequelize, DataTypes) => {
   });
 
   Usuario.associate = (models) => {
-    Usuario.hasOne(models.Aluno, { foreignKey: 'usuario_id', as: 'aluno' });
-    Usuario.hasOne(models.Treinador, { foreignKey: 'usuario_id', as: 'treinador' });
+    Usuario.hasOne(models.Aluno, { foreignKey: "usuario_id", as: "cadastroAluno" });
+    Usuario.hasOne(models.Treinador, { foreignKey: "usuario_id", as: "cadastroTreinador" });
+    Usuario.hasMany(models.Contrato, { foreignKey: "usuario_id", as: "contratos" });
   };
 
   return Usuario;
