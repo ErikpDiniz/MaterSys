@@ -320,8 +320,11 @@ module.exports = function criarCadastroService({ Usuario, Aluno, Treinador, Plan
         if (usuario.perfil !== "ADMIN" && inscricao.aluno?.usuario_id !== usuario.id) throw erro("Inscrição não encontrada.", 404);
         return inscricao;
       },
-      criar: async (body) => {
+      async criar(body) {
         const d = await dadosInscricao(body, true);
+        const turma = await Turma.findByPk(d.turma_id);
+        const vagas = await Inscricao.count({ where: { turma_id: d.turma_id } });
+        if (vagas >= turma.capacidade) throw erro("Turma sem vagas disponíveis.");
         const inscricao = await Inscricao.create(d);
         return Inscricao.findByPk(inscricao.id, { include: includesInscricao });
       },
