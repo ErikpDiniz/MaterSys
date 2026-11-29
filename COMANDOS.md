@@ -97,8 +97,9 @@ npm test
 # Confira as migrations aplicadas.
 npm run db:migrate:status
 
-# Entre no frontend e confira a compilação.
+# Entre no frontend e confira os testes e a compilação.
 cd ..\desenvWebFront
+npm test
 npm run build
 
 # Volte à raiz e confira os arquivos alterados antes de commitar.
@@ -115,3 +116,16 @@ git status
 - Se faltarem tabelas, execute `npm run db:migrate` dentro do backend.
 - Mantenha os dois terminais abertos.
 - Se a porta estiver ocupada, confira se já existe outra instância do projeto aberta antes de iniciar novamente.
+
+
+## 7. Organização e regras dos cadastros
+
+Após atualizar o projeto, execute `npm run db:migrate` no backend. A migration de situações adiciona validações às tabelas existentes sem apagar cadastros. Se houver uma situação antiga fora das opções permitidas, ela interrompe a aplicação para permitir revisar o dado, sem reescrevê-lo automaticamente.
+
+- Backend: routes define os caminhos e permissões; controllers monta as respostas HTTP; services separa pessoas, financeiro, modalidades e turmas/inscrições; utils centraliza validações.
+- Frontend: Home coordena a tela; layouts contém a estrutura comum; components contém formulário e listagem; hooks carrega os cadastros; services concentra as chamadas à API.
+- Apenas o administrador consulta cadastros pessoais de usuários, alunos e treinadores. Alunos e treinadores continuam consultando planos, modalidades, turmas e os próprios contratos/inscrições.
+- Somente inscrições ativas ocupam vaga. Criar, transferir ou reativar uma inscrição verifica o limite dentro de uma transação. Cancelar libera a vaga. A capacidade da turma não pode ficar abaixo da ocupação ativa.
+- Um usuário com cadastro de aluno ou treinador não pode trocar de perfil enquanto esse vínculo existir. Contas desativadas e alunos inativos/trancados não recebem novas inscrições ativas.
+- Situações aceitas para aluno: ativo, inativo, trancado. Para inscrição: ativa, inativa, cancelada.
+- Testes: `npm test` em cada projeto; compilação: `npm run build` no frontend.

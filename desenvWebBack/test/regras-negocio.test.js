@@ -1,0 +1,179 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { once } = require("node:events");
+const crypto = require("node:crypto");
+const modelos = require("../src/models");
+const { criarApp } = require("../src/app");
+
+test("Regressões QOL: permissões, vínculos e vagas concorrentes", { skip: !process.env.DB_NAME, timeout: 60000 }, async t => {
+  const server = criarApp(modelos).listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const base = "http://127.0.0.1:" + server.address().port;
+  const prefix = "qol-" + crypto.randomUUID().slice(0, 8);
+  const criados = { usuarios: [], alunos: [], treinadores: [], modalidades: [], turmas: [], inscricoes: [] };
+  let sequencia = 0;
+  async function api(route, method = "GET", body, token = admin) {
+    const r = await fetch(base + route, { method, headers: { "Content-Type": "application/json", ...(token ? { Authorization: "Bearer " + token } : {}) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+    return { status: r.status, body: r.status === 204 ? null : await r.json() };
+  }
+  let admin;
+  async function criar(nome, body) {
+    const r = await api("/" + nome, "POST", body);
+    assert.equal(r.status, 201, nome + ": " + JSON.stringify(r.body));
+    criados[nome].push(r.body.id);
+    return r.body;
+  }
+  async function usuario(perfil = "ALUNO") {
+    return criar("usuarios", { nome: prefix, email: prefix + (++sequencia) + "@teste.com", senha: "123456", perfil });
+  }
+  async function aluno() {
+    const u = await usuario();
+    const a = await criar("alunos", { usuario_id: u.id, matricula: prefix + (++sequencia), nascimento: "2000-01-01", data_ingresso: "2026-01-01", telefone: "11999999999" });
+    return { ...a, conta: u };
+  }
+  let modalidade, treinador;
+  async function turma(capacidade = 1) {
+    return criar("turmas", { modalidade_id: modalidade.id, treinador_id: treinador.id, nivel: prefix, local: "Sala de teste", capacidade });
+  }
+  const inscricao = (a, turma, situacao = "ativa") => ({ aluno_id: a.id, turma_id: turma.id, data_inscricao: "2026-11-29", situacao });
+  try {
+    const login = await api("/login", "POST", { email: process.env.ADMIN_SEED_EMAIL || "admin@teste.com", senha: process.env.ADMIN_SEED_PASSWORD || "123456" }, null);
+    assert.equal(login.status, 200); admin = login.body.token;
+    const [a1, a2, a3] = await Promise.all([aluno(), aluno(), aluno()]);
+    const contaTreinador = await usuario("TREINADOR");
+    treinador = await criar("treinadores", { usuario_id: contaTreinador.id, especializacao: "Boxe", data_ingresso: "2026-01-01" });
+    modalidade = await criar("modalidades", { nome: prefix });
+
+    await t.test("Aluno e treinador não consultam cadastros pessoais de terceiros", async () => {
+      for (const conta of [a1.conta, contaTreinador]) {
+        const login = await api("/login", "POST", { email: conta.email, senha: "123456" }, null);
+        for (const route of ["/usuarios", "/alunos", "/alunos/" + a2.id, "/treinadores", "/treinadores/" + treinador.id]) {
+          assert.equal((await api(route, "GET", undefined, login.body.token)).status, 403, route);
+        }
+        for (const route of ["/planos", "/modalidades", "/turmas", "/contratos", "/inscricoes"]) {
+          assert.equal((await api(route, "GET", undefined, login.body.token)).status, 200, route);
+        }
+      }
+    });
+
+    await t.test("Transferência para turma lotada é rejeitada sem alterar a origem", async () => {
+      const destino = await turma(), origem = await turma();
+      await criar("inscricoes", inscricao(a1, destino));
+      const i = await criar("inscricoes", inscricao(a2, origem));
+      assert.equal((await api("/inscricoes/" + i.id, "PUT", { turma_id: destino.id })).status, 400);
+      assert.equal((await modelos.Inscricao.findByPk(i.id)).turma_id, origem.id);
+    });
+
+    await t.test("Cancelar libera vaga e reativar exige vaga disponível", async () => {
+      const tr = await turma();
+      const i = await criar("inscricoes", inscricao(a1, tr));
+      assert.equal((await api("/inscricoes/" + i.id, "PUT", { situacao: "cancelada" })).status, 200);
+      const outra = await criar("inscricoes", inscricao(a2, tr));
+      assert.equal((await api("/inscricoes/" + i.id, "PUT", { situacao: "ativa" })).status, 400);
+      assert.equal((await api("/inscricoes/" + outra.id, "PUT", { situacao: "inativa" })).status, 200);
+      assert.equal((await api("/inscricoes/" + i.id, "PUT", { situacao: "ativa" })).status, 200);
+      // Editar a própria inscrição ativa não exige uma segunda vaga.
+      assert.equal((await api("/inscricoes/" + i.id, "PUT", { data_inscricao: "2026-11-28" })).status, 200);
+    });
+
+    await t.test("Inscrições inativas não ocupam vagas e sua ativação é validada", async () => {
+      const tr = await turma();
+      await criar("inscricoes", inscricao(a1, tr));
+      const inativa = await criar("inscricoes", inscricao(a2, tr, "inativa"));
+      assert.equal((await api("/inscricoes/" + inativa.id, "PUT", { situacao: "ativa" })).status, 400);
+    });
+
+    await t.test("Capacidade não pode ficar abaixo da ocupação ativa", async () => {
+      const tr = await turma(2);
+      const i = await criar("inscricoes", inscricao(a1, tr));
+      await criar("inscricoes", inscricao(a2, tr));
+      assert.equal((await api("/turmas/" + tr.id, "PUT", { capacidade: 1 })).status, 400);
+      assert.equal((await modelos.Turma.findByPk(tr.id)).capacidade, 2);
+      await api("/inscricoes/" + i.id, "PUT", { situacao: "cancelada" });
+      assert.equal((await api("/turmas/" + tr.id, "PUT", { capacidade: 1 })).status, 200);
+    });
+
+    await t.test("Duas criações concorrentes disputam a última vaga sem ultrapassar o limite", async () => {
+      const tr = await turma();
+      const respostas = await Promise.all([api("/inscricoes", "POST", inscricao(a1, tr)), api("/inscricoes", "POST", inscricao(a2, tr))]);
+      for (const r of respostas) if (r.status === 201) criados.inscricoes.push(r.body.id);
+      assert.deepEqual(respostas.map(r => r.status).sort(), [201, 400]);
+      assert.equal(await modelos.Inscricao.count({ where: { turma_id: tr.id, situacao: "ativa" } }), 1);
+    });
+
+    await t.test("Duas transferências concorrentes também respeitam a última vaga", async () => {
+      const tr1 = await turma(), tr2 = await turma(), destino = await turma();
+      const i1 = await criar("inscricoes", inscricao(a1, tr1));
+      const i2 = await criar("inscricoes", inscricao(a2, tr2));
+      const respostas = await Promise.all([api("/inscricoes/" + i1.id, "PUT", { turma_id: destino.id }), api("/inscricoes/" + i2.id, "PUT", { turma_id: destino.id })]);
+      assert.deepEqual(respostas.map(r => r.status).sort(), [200, 400]);
+      assert.equal(await modelos.Inscricao.count({ where: { turma_id: destino.id, situacao: "ativa" } }), 1);
+    });
+
+    await t.test("Redução de capacidade e nova inscrição concorrentes preservam o limite", async () => {
+      const tr = await turma(2);
+      await criar("inscricoes", inscricao(a1, tr));
+      const respostas = await Promise.all([api("/turmas/" + tr.id, "PUT", { capacidade: 1 }), api("/inscricoes", "POST", inscricao(a2, tr))]);
+      if (respostas[1].status === 201) criados.inscricoes.push(respostas[1].body.id);
+      assert.ok((respostas[0].status === 200 && respostas[1].status === 400) || (respostas[0].status === 400 && respostas[1].status === 201));
+      const atual = await modelos.Turma.findByPk(tr.id);
+      assert.ok(await modelos.Inscricao.count({ where: { turma_id: tr.id, situacao: "ativa" } }) <= atual.capacidade);
+    });
+
+    await t.test("Status inválido e capacidade fora do intervalo retornam erro de preenchimento", async () => {
+      const tr = await turma(2);
+      for (const situacao of ["inexistente", "", null]) {
+        assert.equal((await api("/inscricoes", "POST", inscricao(a1, tr, situacao))).status, 400);
+        assert.equal((await api("/alunos/" + a1.id, "PUT", { situacao })).status, 400);
+      }
+      for (const capacidade of [0, -1, 1.5, 2147483648, "abc"]) {
+        assert.equal((await api("/turmas/" + tr.id, "PUT", { capacidade })).status, 400);
+      }
+    });
+
+    await t.test("Conta desativada ou cadastro inativo não recebe nova inscrição ativa", async () => {
+      const tr = await turma(3);
+      assert.equal((await api("/usuarios/" + a3.usuario_id, "PUT", { ativo: false })).status, 200);
+      assert.equal((await api("/inscricoes", "POST", inscricao(a3, tr))).status, 400);
+      await api("/usuarios/" + a3.usuario_id, "PUT", { ativo: true });
+      await api("/alunos/" + a3.id, "PUT", { situacao: "trancado" });
+      assert.equal((await api("/inscricoes", "POST", inscricao(a3, tr))).status, 400);
+      await api("/alunos/" + a3.id, "PUT", { situacao: "ativo" });
+    });
+
+    await t.test("Cancelamento de inscrição existente continua disponível para conta desativada", async () => {
+      const tr = await turma();
+      const i = await criar("inscricoes", inscricao(a3, tr));
+      await api("/usuarios/" + a3.usuario_id, "PUT", { ativo: false });
+      assert.equal((await api("/inscricoes/" + i.id, "PUT", { situacao: "cancelada" })).status, 200);
+      await api("/usuarios/" + a3.usuario_id, "PUT", { ativo: true });
+    });
+
+    await t.test("Vínculos impedem trocar perfil; conta sem vínculo pode mudar", async () => {
+      assert.equal((await api("/usuarios/" + a1.usuario_id, "PUT", { perfil: "TREINADOR" })).status, 400);
+      assert.equal((await api("/usuarios/" + treinador.usuario_id, "PUT", { perfil: "ALUNO" })).status, 400);
+      const livre = await usuario();
+      assert.equal((await api("/usuarios/" + livre.id, "PUT", { perfil: "TREINADOR" })).status, 200);
+      assert.equal((await modelos.Usuario.findByPk(a1.usuario_id)).perfil, "ALUNO");
+    });
+
+    await t.test("Treinador desativado não é atribuído a uma nova turma", async () => {
+      await api("/usuarios/" + treinador.usuario_id, "PUT", { ativo: false });
+      assert.equal((await api("/turmas", "POST", { modalidade_id: modalidade.id, treinador_id: treinador.id, nivel: "Teste", local: "Sala", capacidade: 2 })).status, 400);
+      await api("/usuarios/" + treinador.usuario_id, "PUT", { ativo: true });
+    });
+
+    await t.test("Banco rejeita situações inválidas mesmo em atualização SQL direta", async () => {
+      const transaction = await modelos.sequelize.transaction();
+      try {
+        await assert.rejects(modelos.sequelize.query("UPDATE alunos SET situacao = :situacao WHERE id = :id", { replacements: { situacao: "inexistente", id: a1.id }, transaction }), e => e.original?.code === "23514");
+      } finally { await transaction.rollback(); }
+    });
+  } finally {
+    for (const [nome, model] of [["inscricoes", modelos.Inscricao], ["turmas", modelos.Turma], ["modalidades", modelos.Modalidade], ["alunos", modelos.Aluno], ["treinadores", modelos.Treinador], ["usuarios", modelos.Usuario]]) {
+      if (criados[nome].length) await model.destroy({ where: { id: criados[nome] } });
+    }
+    await new Promise(resolve => server.close(resolve));
+    await modelos.sequelize.close();
+  }
+});
