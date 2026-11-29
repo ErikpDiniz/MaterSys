@@ -322,11 +322,13 @@ module.exports = function criarCadastroService({ Usuario, Aluno, Treinador, Plan
       },
       async criar(body) {
         const d = await dadosInscricao(body, true);
-        const turma = await Turma.findByPk(d.turma_id);
-        const vagas = await Inscricao.count({ where: { turma_id: d.turma_id } });
-        if (vagas >= turma.capacidade) throw erro("Turma sem vagas disponíveis.");
-        const inscricao = await Inscricao.create(d);
-        return Inscricao.findByPk(inscricao.id, { include: includesInscricao });
+        return sequelize.transaction(async (t) => {
+          const turma = await Turma.findByPk(d.turma_id, { transaction: t, lock: t.LOCK.UPDATE });
+          const vagas = await Inscricao.count({ where: { turma_id: d.turma_id }, transaction: t });
+          if (vagas >= turma.capacidade) throw erro("Turma sem vagas disponíveis.");
+          const inscricao = await Inscricao.create(d, { transaction: t });
+          return Inscricao.findByPk(inscricao.id, { include: includesInscricao, transaction: t });
+        });
       },
       async atualizar(valor, body) {
         const inscricao = await buscar(Inscricao, valor);

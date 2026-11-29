@@ -15,9 +15,7 @@ function criarModelos(sequelize) {
   Treinador.associate(modelos);
   Turma.associate(modelos);
   Inscricao.associate(modelos);
-  Usuario.hasOne(Aluno, { foreignKey: "usuario_id", as: "cadastroAluno" });
-  Usuario.hasOne(Treinador, { foreignKey: "usuario_id", as: "cadastroTreinador" });
-  Usuario.hasMany(Contrato, { foreignKey: "usuario_id", as: "contratos" });
+  Usuario.associate(modelos);
   Contrato.belongsTo(Usuario, { foreignKey: "usuario_id", as: "aluno" });
   Plano.hasMany(Contrato, { foreignKey: "plano_id", as: "contratos" });
   Contrato.belongsTo(Plano, { foreignKey: "plano_id", as: "plano" });

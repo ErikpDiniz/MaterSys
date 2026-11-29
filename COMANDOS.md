@@ -79,6 +79,7 @@ Abra **http://localhost:5173**. O frontend encaminha as chamadas para a porta co
 |---|---|---|
 | Administrador | admin@teste.com | 123456 |
 | Aluno | aluno@teste.com | 123456 |
+| Treinador | treinador@teste.com | 123456 |
 
 As contas são criadas pelos seeds de desenvolvimento. ADMIN_SEED_EMAIL e ADMIN_SEED_PASSWORD podem alterar a conta inicial do administrador antes do primeiro seed.
 
