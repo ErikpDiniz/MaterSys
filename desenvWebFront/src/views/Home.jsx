@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useAuth } from "../auth/AuthContext.jsx";
 import { requisicao } from "../services/api";
 import { exibirData, converterData } from "../utils/datas";
-const camposData = ["nascimento", "data_ingresso", "data_inicio", "data_fim", "data_assinatura"];
+const camposData = ["nascimento", "data_ingresso", "data_inicio", "data_fim", "data_assinatura", "data_inscricao"];
 
 const dinheiro = value => Number(value).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const data = value => value ? value.slice(0, 10).split("-").reverse().join("/") : "—";
@@ -13,6 +13,9 @@ const titulos = {
   treinadores: "Treinadores",
   planos: "Planos",
   contratos: "Contratos",
+  modalidades: "Modalidades",
+  turmas: "Turmas",
+  inscricoes: "Inscrições",
 };
 
 const padroes = {
@@ -21,13 +24,16 @@ const padroes = {
   treinadores: { usuario_id: "", especializacao: "", apresentacao: "", data_ingresso: "" },
   planos: { nome: "", descricao: "", valor_mensal: "", limite_modalidades: "", ativo: true },
   contratos: { usuario_id: "", plano_id: "", data_inicio: "", data_fim: "", valor_mensal: "", status: "ATIVO", data_assinatura: "", observacoes: "" },
+  modalidades: { nome: "", descricao: "" },
+  turmas: { modalidade_id: "", treinador_id: "", nivel: "", capacidade: "", local: "", horario_semanal: "" },
+  inscricoes: { aluno_id: "", turma_id: "", data_inscricao: "", situacao: "ativa" },
 };
 
 export default function Home() {
   const { usuario, logout } = useAuth();
   const admin = usuario.perfil === "ADMIN";
   const [aba, setAba] = useState("planos");
-  const [dados, setDados] = useState({ usuarios: [], alunos: [], treinadores: [], planos: [], contratos: [] });
+  const [dados, setDados] = useState({ usuarios: [], alunos: [], treinadores: [], planos: [], contratos: [], modalidades: [], turmas: [], inscricoes: [] });
   const [erro, setErro] = useState("");
   const [aviso, setAviso] = useState("");
   const [carregando, setCarregando] = useState(true);
@@ -38,7 +44,7 @@ export default function Home() {
   async function carregar() {
     setCarregando(true);
     try {
-      const nomes = admin ? ["usuarios", "alunos", "treinadores", "planos", "contratos"] : ["planos", "contratos"];
+      const nomes = admin ? ["usuarios", "alunos", "treinadores", "planos", "contratos", "modalidades", "turmas", "inscricoes"] : ["planos", "contratos", "modalidades", "turmas", "inscricoes"];
       const listas = await Promise.all(nomes.map(nome => requisicao("/" + nome)));
       setDados(Object.fromEntries(nomes.map((nome, i) => [nome, listas[i]])));
       setErro("");
@@ -87,6 +93,16 @@ export default function Home() {
       body.usuario_id = Number(body.usuario_id); body.plano_id = Number(body.plano_id);
       body.data_assinatura = body.data_assinatura || null;
       if (body.valor_mensal === "") delete body.valor_mensal;
+    }
+
+    if (aba === "turmas") {
+      body.modalidade_id = Number(body.modalidade_id);
+      body.treinador_id = Number(body.treinador_id);
+      body.capacidade = Number(body.capacidade);
+    }
+    if (aba === "inscricoes") {
+      body.aluno_id = Number(body.aluno_id);
+      body.turma_id = Number(body.turma_id);
     }
 
     try {
@@ -193,6 +209,27 @@ export default function Home() {
                   {input("observacoes", "Observações", "text", false, { maxLength: 5000 })}
                 </>}
 
+                {aba === "modalidades" && <>
+                  {input("nome", "Nome", "text", true, { maxLength: 100 })}
+                  {input("descricao", "Descrição", "text", false, { maxLength: 5000 })}
+                </>}
+
+                {aba === "turmas" && <>
+                  {select("modalidade_id", "Modalidade", dados.modalidades.map(m => [m.id, m.nome]))}
+                  {select("treinador_id", "Treinador", dados.treinadores.map(t => [t.id, t.usuario?.nome || `Treinador #${t.id}`]))}
+                  {input("nivel", "Nível", "text", true, { maxLength: 50 })}
+                  {input("capacidade", "Capacidade (vagas)", "number", true, { min: 1, step: 1 })}
+                  {input("local", "Local", "text", true, { maxLength: 255 })}
+                  {input("horario_semanal", "Horário semanal", "text", false, { maxLength: 5000 })}
+                </>}
+
+                {aba === "inscricoes" && <>
+                  {select("aluno_id", "Aluno", dados.alunos.map(a => [a.id, a.usuario?.nome || `Aluno #${a.id}`]))}
+                  {select("turma_id", "Turma", dados.turmas.map(t => [t.id, `${t.modalidade?.nome || "Turma"} — ${t.nivel} (${t.local})`]))}
+                  {input("data_inscricao", "Data da inscrição", "date")}
+                  {select("situacao", "Situação", [["ativa", "Ativa"], ["inativa", "Inativa"], ["cancelada", "Cancelada"]])}
+                </>}
+
                 {["usuarios", "planos"].includes(aba) && (
                   <label className="checkbox"><input type="checkbox" checked={form.ativo} onChange={e => campo("ativo", e.target.checked)} />Cadastro ativo</label>
                 )}
@@ -214,16 +251,16 @@ export default function Home() {
               <article key={registro.id} className="record">
                 <div className="record-top">
                   <span className="eyebrow muted">
-                    {aba === "contratos" ? "CONTRATO #" + registro.id : aba === "alunos" ? "MATRÍCULA " + registro.matricula : aba === "treinadores" ? "TREINADOR" : aba === "planos" ? "PLANO" : registro.perfil}
+                    {aba === "contratos" ? "CONTRATO #" + registro.id : aba === "alunos" ? "MATRÍCULA " + registro.matricula : aba === "treinadores" ? "TREINADOR" : aba === "planos" ? "PLANO" : aba === "modalidades" ? "MODALIDADE" : aba === "turmas" ? "TURMA" : aba === "inscricoes" ? "INSCRIÇÃO #" + registro.id : registro.perfil}
                   </span>
-                  {aba !== "treinadores" && (
-                    <span className={"badge " + ((registro.ativo === false || ["CANCELADO", "ENCERRADO", "inativo", "trancado"].includes(registro.status || registro.situacao)) ? "inactive" : "")}>
-                      {aba === "contratos" ? registro.status : aba === "alunos" ? registro.situacao.toUpperCase() : registro.ativo ? "ATIVO" : "INATIVO"}
+                  {aba !== "treinadores" && aba !== "turmas" && (
+                    <span className={"badge " + ((registro.ativo === false || ["CANCELADO", "ENCERRADO", "inativa", "cancelada", "inativo", "trancado"].includes(registro.status || registro.situacao)) ? "inactive" : "")}>
+                      {aba === "contratos" ? registro.status : aba === "alunos" ? registro.situacao.toUpperCase() : aba === "inscricoes" ? registro.situacao.toUpperCase() : registro.ativo ? "ATIVO" : "INATIVO"}
                     </span>
                   )}
                 </div>
 
-                <h2>{["contratos", "alunos", "treinadores"].includes(aba) ? registro.usuario?.nome || registro.aluno?.nome || `Usuário #${registro.usuario_id}` : registro.nome}</h2>
+                <h2>{["contratos", "alunos", "treinadores"].includes(aba) ? registro.usuario?.nome || registro.aluno?.nome || `Usuário #${registro.usuario_id}` : ["turmas"].includes(aba) ? (registro.modalidade?.nome || `Turma #${registro.id}`) + " — " + registro.nivel : ["inscricoes"].includes(aba) ? registro.aluno?.usuario?.nome || `Aluno #${registro.aluno_id}` : registro.nome}</h2>
 
                 {aba === "usuarios" && <p className="muted">{registro.email}</p>}
 
@@ -248,6 +285,22 @@ export default function Home() {
                 {aba === "contratos" && <>
                   <p>{registro.plano?.nome} · {dinheiro(registro.valor_mensal)}/mês</p>
                   <p className="muted">{data(registro.data_inicio)} a {data(registro.data_fim)}</p>
+                </>}
+
+                {aba === "modalidades" && <>
+                  <p className="muted">{registro.descricao || "Sem descrição."}</p>
+                </>}
+
+                {aba === "turmas" && <>
+                  <p><strong>{registro.modalidade?.nome}</strong> · {registro.nivel}</p>
+                  <p className="muted">{registro.local} · {registro.capacidade} vaga(s)</p>
+                  <p className="muted">{registro.treinador?.usuario?.nome || `Treinador #${registro.treinador_id}`}</p>
+                  {registro.horario_semanal && <p className="muted">{registro.horario_semanal}</p>}
+                </>}
+
+                {aba === "inscricoes" && <>
+                  <p className="muted">{registro.turma?.modalidade?.nome} — {registro.turma?.nivel}</p>
+                  <p className="muted">Inscrição: {data(registro.data_inscricao)}</p>
                 </>}
 
                 {admin && (

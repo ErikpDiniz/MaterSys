@@ -8,7 +8,7 @@ module.exports = (modelos) => {
   router.use(autenticar);
   router.get("/auth/me", (req, res) => res.json({ usuario: req.usuario }));
 
-  for (const nome of ["usuarios", "planos", "contratos", "alunos", "treinadores"]) {
+  for (const nome of ["usuarios", "planos", "contratos", "alunos", "treinadores", "modalidades", "turmas", "inscricoes"]) {
     const recurso = Router();
     const servico = servicos[nome];
     if (nome === "usuarios") recurso.use(administrador);
