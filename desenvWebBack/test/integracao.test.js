@@ -11,7 +11,7 @@ test("Integração PostgreSQL: login, permissões e CRUD de todas as entidades",
   await once(server, "listening");
   const base = "http://127.0.0.1:" + server.address().port;
   const prefix = "teste-" + Date.now();
-  const criados = { usuarios: [], planos: [], contratos: [], modalidades: [], turmas: [], inscricoes: [], alunos: [], usuariosInscricao: [] };
+  const criados = { usuarios: [], planos: [], contratos: [], modalidades: [], turmas: [], inscricoes: [], alunos: [] };
   async function api(path, method = "GET", body, token) {
     const response = await fetch(base + path, {
       method, headers: { "Content-Type": "application/json", ...(token ? { Authorization: "Bearer " + token } : {}) },
@@ -130,17 +130,16 @@ test("Integração PostgreSQL: login, permissões e CRUD de todas as entidades",
 
     await t.test("Turma: CRUD, relacionamentos e validações básicas", async () => {
       const modId = criados.modalidades[0];
-      // exige seed de treinador
+      // buscar treinador do seed
       const treinadores = (await api("/treinadores", "GET", undefined, admin)).body;
       assert.ok(treinadores.length > 0, "Execute npm run db:seed para ter um treinador de teste.");
       const treinadorId = treinadores[0].id;
-      // nível vazio rejeitado
+      // campos obrigatórios
       assert.equal((await api("/turmas", "POST", { modalidade_id: modId, treinador_id: treinadorId, nivel: "", capacidade: 10, local: "Sala A", horario_semanal: "Seg 19h" }, admin)).status, 400);
-      // capacidade zero rejeitada
       assert.equal((await api("/turmas", "POST", { modalidade_id: modId, treinador_id: treinadorId, nivel: "Iniciante", capacidade: 0, local: "Sala A", horario_semanal: "Seg 19h" }, admin)).status, 400);
       // modalidade inexistente
       assert.equal((await api("/turmas", "POST", { modalidade_id: 999999, treinador_id: treinadorId, nivel: "Iniciante", capacidade: 10, local: "Sala A", horario_semanal: "Seg 19h" }, admin)).status, 404);
-      // criar com sucesso (capacidade 2 para testar lotação)
+      // criar com sucesso
       const turma = await api("/turmas", "POST", { modalidade_id: modId, treinador_id: treinadorId, nivel: "Iniciante", capacidade: 2, local: "Sala A", horario_semanal: "Seg e Qua 19h" }, admin);
       assert.equal(turma.status, 201);
       assert.equal(turma.body.modalidade.id, modId);
@@ -154,31 +153,31 @@ test("Integração PostgreSQL: login, permissões e CRUD de todas as entidades",
 
     await t.test("Inscrição: CRUD, isolamento e capacidade máxima", async () => {
       const turmaId = criados.turmas[0];
-      // criar 3 usuários/alunos de teste para inscrição (IDs rastreados separadamente)
+      // criar usuário e aluno de teste para inscrição
       const uAluno1 = await api("/usuarios", "POST", { nome: "Aluno Inscricao 1", email: prefix + "-insc1@teste.com", senha: "123456", perfil: "ALUNO" }, admin);
       assert.equal(uAluno1.status, 201);
-      criados.usuariosInscricao.push(uAluno1.body.id);
+      criados.usuarios.push(uAluno1.body.id);
       const aAluno1 = await api("/alunos", "POST", { usuario_id: uAluno1.body.id, matricula: prefix + "-m1", nascimento: "2000-01-01", data_ingresso: "2026-01-01" }, admin);
       assert.equal(aAluno1.status, 201);
       criados.alunos.push(aAluno1.body.id);
 
       const uAluno2 = await api("/usuarios", "POST", { nome: "Aluno Inscricao 2", email: prefix + "-insc2@teste.com", senha: "123456", perfil: "ALUNO" }, admin);
       assert.equal(uAluno2.status, 201);
-      criados.usuariosInscricao.push(uAluno2.body.id);
+      criados.usuarios.push(uAluno2.body.id);
       const aAluno2 = await api("/alunos", "POST", { usuario_id: uAluno2.body.id, matricula: prefix + "-m2", nascimento: "2001-05-10", data_ingresso: "2026-01-01" }, admin);
       assert.equal(aAluno2.status, 201);
       criados.alunos.push(aAluno2.body.id);
 
       const uAluno3 = await api("/usuarios", "POST", { nome: "Aluno Inscricao 3", email: prefix + "-insc3@teste.com", senha: "123456", perfil: "ALUNO" }, admin);
       assert.equal(uAluno3.status, 201);
-      criados.usuariosInscricao.push(uAluno3.body.id);
+      criados.usuarios.push(uAluno3.body.id);
       const aAluno3 = await api("/alunos", "POST", { usuario_id: uAluno3.body.id, matricula: prefix + "-m3", nascimento: "2002-09-20", data_ingresso: "2026-01-01" }, admin);
       assert.equal(aAluno3.status, 201);
       criados.alunos.push(aAluno3.body.id);
 
-      // data inválida rejeitada
+      // data obrigatória e válida
       assert.equal((await api("/inscricoes", "POST", { aluno_id: aAluno1.body.id, turma_id: turmaId, data_inscricao: "data-errada", situacao: "ativa" }, admin)).status, 400);
-      // aluno inexistente rejeitado
+      // aluno inexistente
       assert.equal((await api("/inscricoes", "POST", { aluno_id: 999999, turma_id: turmaId, data_inscricao: "2026-01-10", situacao: "ativa" }, admin)).status, 404);
 
       // preencher as 2 vagas disponíveis (capacidade = 2)
@@ -208,12 +207,15 @@ test("Integração PostgreSQL: login, permissões e CRUD de todas as entidades",
     await t.test("Limpeza das fixtures de Modalidade, Turma e Inscrição", async () => {
       for (const id of criados.inscricoes) assert.equal((await api("/inscricoes/" + id, "DELETE", undefined, admin)).status, 204);
       for (const id of criados.alunos) assert.equal((await api("/alunos/" + id, "DELETE", undefined, admin)).status, 204);
-      for (const id of criados.usuariosInscricao) assert.equal((await api("/usuarios/" + id, "DELETE", undefined, admin)).status, 204);
+      // usuários dos alunos de inscrição criados neste bloco
+      for (let i = criados.usuarios.length - 3; i < criados.usuarios.length; i++) {
+        assert.equal((await api("/usuarios/" + criados.usuarios[i], "DELETE", undefined, admin)).status, 204);
+      }
       for (const id of criados.turmas) assert.equal((await api("/turmas/" + id, "DELETE", undefined, admin)).status, 204);
       for (const id of criados.modalidades) assert.equal((await api("/modalidades/" + id, "DELETE", undefined, admin)).status, 204);
     });
   } finally {
-    // Garante limpeza mesmo se algum sub-teste falhar — nunca apaga seeds nem outros cadastros.
+    // Apenas os IDs criados por este teste; nunca apaga os seeds nem outros cadastros.
     for (const [nome, model] of [
       ["inscricoes", modelos.Inscricao],
       ["alunos", modelos.Aluno],
@@ -221,7 +223,6 @@ test("Integração PostgreSQL: login, permissões e CRUD de todas as entidades",
       ["modalidades", modelos.Modalidade],
       ["contratos", modelos.Contrato],
       ["planos", modelos.Plano],
-      ["usuariosInscricao", modelos.Usuario],
       ["usuarios", modelos.Usuario],
     ]) {
       if (criados[nome] && criados[nome].length) await model.destroy({ where: { id: criados[nome] } });
