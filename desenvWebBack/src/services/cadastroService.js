@@ -310,14 +310,21 @@ module.exports = function criarCadastroService({ Usuario, Aluno, Treinador, Plan
       },
     },
     inscricoes: {
-      listar: (usuario) => Inscricao.findAll({
-        where: usuario.perfil === "ADMIN" ? {} : { aluno_id: usuario.id },
-        include: includesInscricao, order: [["id", "ASC"]],
-      }),
+      listar: async (usuario) => {
+        if (usuario.perfil === "ADMIN") {
+          return Inscricao.findAll({ include: includesInscricao, order: [["id", "ASC"]] });
+        }
+        const aluno = await Aluno.findOne({ where: { usuario_id: usuario.id } });
+        if (!aluno) return [];
+        return Inscricao.findAll({ where: { aluno_id: aluno.id }, include: includesInscricao, order: [["id", "ASC"]] });
+      },
       async obter(valor, usuario) {
         const inscricao = await Inscricao.findByPk(id(valor), { include: includesInscricao });
         if (!inscricao) throw erro("Inscrição não encontrada.", 404);
-        if (usuario.perfil !== "ADMIN" && inscricao.aluno?.usuario_id !== usuario.id) throw erro("Inscrição não encontrada.", 404);
+        if (usuario.perfil !== "ADMIN") {
+          const aluno = await Aluno.findOne({ where: { usuario_id: usuario.id } });
+          if (!aluno || inscricao.aluno_id !== aluno.id) throw erro("Inscrição não encontrada.", 404);
+        }
         return inscricao;
       },
       async criar(body) {
