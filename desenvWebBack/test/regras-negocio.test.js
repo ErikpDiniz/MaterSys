@@ -163,6 +163,60 @@ test("Regressões QOL: permissões, vínculos e vagas concorrentes", { skip: !pr
       await api("/usuarios/" + treinador.usuario_id, "PUT", { ativo: true });
     });
 
+    await t.test("Desativar usuário inativa aluno, cancela inscrições e libera as vagas", async () => {
+      const tr1 = await turma(), tr2 = await turma();
+      const i1 = await criar("inscricoes", inscricao(a3, tr1));
+      const i2 = await criar("inscricoes", inscricao(a3, tr2));
+      assert.equal((await api("/usuarios/" + a3.usuario_id, "PUT", { ativo: false })).status, 200);
+      assert.equal((await modelos.Aluno.findByPk(a3.id)).situacao, "inativo");
+      for (const i of [i1, i2]) assert.equal((await modelos.Inscricao.findByPk(i.id)).situacao, "cancelada");
+      await criar("inscricoes", inscricao(a2, tr1));
+      await api("/usuarios/" + a3.usuario_id, "PUT", { ativo: true });
+      assert.equal((await modelos.Aluno.findByPk(a3.id)).situacao, "ativo");
+      assert.equal((await modelos.Inscricao.findByPk(i1.id)).situacao, "cancelada");
+    });
+
+    await t.test("Inativar ou trancar aluno também bloqueia a conta e cancela sua inscrição", async () => {
+      for (const situacao of ["inativo", "trancado"]) {
+        const tr = await turma();
+        const i = await criar("inscricoes", inscricao(a3, tr));
+        assert.equal((await api("/alunos/" + a3.id, "PUT", { situacao })).status, 200);
+        assert.equal((await modelos.Usuario.findByPk(a3.usuario_id)).ativo, false);
+        assert.equal((await modelos.Inscricao.findByPk(i.id)).situacao, "cancelada");
+        await api("/alunos/" + a3.id, "PUT", { situacao: "ativo" });
+        assert.equal((await modelos.Usuario.findByPk(a3.usuario_id)).ativo, true);
+        assert.equal((await modelos.Inscricao.findByPk(i.id)).situacao, "cancelada");
+      }
+    });
+
+    await t.test("Desativação concorrente com inscrição não deixa inscrição ativa", async () => {
+      const tr = await turma();
+      const respostas = await Promise.all([api("/usuarios/" + a3.usuario_id, "PUT", { ativo: false }), api("/inscricoes", "POST", inscricao(a3, tr))]);
+      assert.equal(respostas[0].status, 200);
+      assert.ok([201, 400].includes(respostas[1].status));
+      if (respostas[1].status === 201) criados.inscricoes.push(respostas[1].body.id);
+      assert.equal(await modelos.Inscricao.count({ where: { aluno_id: a3.id, situacao: "ativa" } }), 0);
+      await api("/alunos/" + a3.id, "PUT", { situacao: "ativo" });
+    });
+
+    await t.test("Falha no cancelamento desfaz toda a desativação", async () => {
+      const tr = await turma();
+      const i = await criar("inscricoes", inscricao(a3, tr));
+      modelos.Inscricao.addHook("beforeBulkUpdate", "qol-falha-cancelamento", () => { throw new Error("Falha controlada de teste"); });
+      try {
+        assert.equal((await api("/usuarios/" + a3.usuario_id, "PUT", { ativo: false })).status, 500);
+        assert.equal((await modelos.Usuario.findByPk(a3.usuario_id)).ativo, true);
+        assert.equal((await modelos.Aluno.findByPk(a3.id)).situacao, "ativo");
+        assert.equal((await modelos.Inscricao.findByPk(i.id)).situacao, "ativa");
+      } finally { modelos.Inscricao.removeHook("beforeBulkUpdate", "qol-falha-cancelamento"); }
+    });
+
+    await t.test("Criar cadastro de aluno inativo também desativa a conta", async () => {
+      const u = await usuario();
+      await criar("alunos", { usuario_id: u.id, matricula: prefix + (++sequencia), nascimento: "2000-01-01", data_ingresso: "2026-01-01", situacao: "inativo" });
+      assert.equal((await modelos.Usuario.findByPk(u.id)).ativo, false);
+    });
+
     await t.test("Banco rejeita situações inválidas mesmo em atualização SQL direta", async () => {
       const transaction = await modelos.sequelize.transaction();
       try {

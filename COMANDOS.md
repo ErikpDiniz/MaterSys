@@ -129,3 +129,7 @@ Após atualizar o projeto, execute `npm run db:migrate` no backend. A migration 
 - Um usuário com cadastro de aluno ou treinador não pode trocar de perfil enquanto esse vínculo existir. Contas desativadas e alunos inativos/trancados não recebem novas inscrições ativas.
 - Situações aceitas para aluno: ativo, inativo, trancado. Para inscrição: ativa, inativa, cancelada.
 - Testes: `npm test` em cada projeto; compilação: `npm run build` no frontend.
+
+### Desativação integrada
+
+Desativar um usuário também inativa seu cadastro de Aluno e cancela suas inscrições ativas, liberando as vagas. Um aluno trancado mantém essa situação. Criar ou marcar um Aluno como inativo/trancado desativa sua conta; inscrições ativas existentes são canceladas. Essas mudanças são feitas na mesma transação. Reativar a conta reativa um Aluno inativo, mas preserva trancamentos; marcar o Aluno como ativo reativa a conta. Nenhuma reativação restaura inscrições canceladas: a reinscrição precisa ser feita explicitamente, sujeita às vagas disponíveis. Contratos e registros históricos são preservados.

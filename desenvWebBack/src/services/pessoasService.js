@@ -1,6 +1,6 @@
 const bcrypt = require("bcryptjs");
 module.exports = context => {
-  const { Usuario, Aluno, Treinador, sequelize, erro, id, texto, data, booleano, situacao, buscar, includesAluno, includesTreinador } = context;
+  const { Usuario, Aluno, Treinador, Inscricao, sequelize, erro, id, texto, data, booleano, situacao, buscar, includesAluno, includesTreinador } = context;
   async function dadosUsuario(body, novo) {
     const d = {};
     if (novo || body.nome !== undefined) d.nome = texto(body.nome, "Nome", 255);
@@ -38,6 +38,11 @@ module.exports = context => {
     if (novo || body.data_ingresso !== undefined) d.data_ingresso = data(body.data_ingresso, "Data de ingresso");
     return d;
   }
+  async function cancelarInscricoes(alunoId, transaction) {
+    await Inscricao.update({ situacao: "cancelada" }, {
+      where: { aluno_id: alunoId, situacao: "ativa" }, transaction,
+    });
+  }
   return {
     usuarios: {
       listar: () => Usuario.findAll({ order: [["id", "ASC"]] }),
@@ -57,6 +62,17 @@ module.exports = context => {
             if (aluno || treinador) throw erro("Este usuário possui cadastro de aluno ou treinador. Resolva os vínculos antes de mudar seu perfil.");
           }
           await usuario.update(d, { transaction });
+          if (d.ativo !== undefined) {
+            const aluno = await Aluno.findOne({ where: { usuario_id: usuario.id }, transaction, lock: transaction.LOCK.UPDATE });
+            if (aluno) {
+              if (!d.ativo) {
+                if (aluno.situacao === "ativo") await aluno.update({ situacao: "inativo" }, { transaction });
+                await cancelarInscricoes(aluno.id, transaction);
+              } else if (aluno.situacao === "inativo") {
+                await aluno.update({ situacao: "ativo" }, { transaction });
+              }
+            }
+          }
           return Usuario.findByPk(usuario.id, { transaction });
         });
       },
@@ -75,23 +91,32 @@ module.exports = context => {
           const usuario = await buscar(Usuario, body.usuario_id, { transaction, lock: transaction.LOCK.UPDATE });
           if (usuario.perfil !== "ALUNO" || !usuario.ativo) throw erro("Selecione uma conta ativa com perfil ALUNO.");
           const registro = await Aluno.create({ ...d, usuario_id: usuario.id }, { transaction });
+          if (registro.situacao !== "ativo") await usuario.update({ ativo: false }, { transaction });
           return Aluno.findByPk(registro.id, { include: includesAluno, transaction });
         });
       },
       async atualizar(valor, body) {
         const d = dadosAluno(body, false);
         return sequelize.transaction(async transaction => {
+          const anterior = await buscar(Aluno, valor, { transaction });
+          // Conta antes do aluno: mesma ordem dos bloqueios de inscrição/desativação.
+          const contaIds = [...new Set([anterior.usuario_id, ...(body.usuario_id !== undefined ? [id(body.usuario_id)] : [])])].sort((a, b) => a - b);
+          const contas = new Map();
+          for (const contaId of contaIds) contas.set(contaId, await buscar(Usuario, contaId, { transaction, lock: transaction.LOCK.UPDATE }));
+          const registro = await buscar(Aluno, valor, { transaction, lock: transaction.LOCK.UPDATE });
+          if (registro.usuario_id !== anterior.usuario_id) throw erro("O cadastro foi alterado. Atualize a página e tente novamente.", 409);
           if (body.usuario_id !== undefined) {
-            const usuario = await buscar(Usuario, body.usuario_id, { transaction, lock: transaction.LOCK.UPDATE });
+            const usuario = contas.get(id(body.usuario_id));
             if (usuario.perfil !== "ALUNO") throw erro("Selecione uma conta com perfil ALUNO.");
+            if (usuario.id !== registro.usuario_id && !usuario.ativo) throw erro("Selecione uma conta ativa.");
             d.usuario_id = usuario.id;
           }
-          const registro = await buscar(Aluno, valor, { transaction, lock: transaction.LOCK.UPDATE });
-          if (d.usuario_id !== undefined && d.usuario_id !== registro.usuario_id) {
-            const usuario = await Usuario.findByPk(d.usuario_id, { transaction });
-            if (!usuario.ativo) throw erro("Selecione uma conta ativa.");
-          }
           await registro.update(d, { transaction });
+          if (d.situacao !== undefined) {
+            const usuario = contas.get(registro.usuario_id);
+            await usuario.update({ ativo: d.situacao === "ativo" }, { transaction });
+            if (d.situacao !== "ativo") await cancelarInscricoes(registro.id, transaction);
+          }
           return Aluno.findByPk(registro.id, { include: includesAluno, transaction });
         });
       },
