@@ -3,9 +3,10 @@ const { Op } = require("sequelize");
 module.exports = context => {
   const {
     Usuario, Aluno, Treinador, Modalidade, Turma, Inscricao, HorarioTurma, sequelize,
-    erro, id, texto, data, situacao, capacidade, buscar, includesTurma, includesInscricao,
+    erro, id, texto, data, hoje, situacao, capacidade, buscar, includesTurma, includesInscricao,
   } = context;
   const horariosService = require("./horariosService")(context);
+  const limiteModalidades = require("./limiteModalidadesService")(context);
 
   function dadosTurma(body, novo) {
     const d = {};
@@ -48,9 +49,19 @@ module.exports = context => {
     });
   }
 
-  async function salvarInscricao(valor, body) {
-    const d = dadosInscricao(body, !valor);
+  async function salvarInscricao(valor, body, solicitante) {
+    let d = solicitante ? null : dadosInscricao(body, !valor);
     return sequelize.transaction(async transaction => {
+      await limiteModalidades.bloquear(transaction);
+      if (solicitante) {
+        const meuCadastro=await Aluno.findOne({where:{usuario_id:solicitante.id},attributes:["id"],transaction});
+        if (!meuCadastro) throw erro("Seu cadastro de aluno ainda não foi concluído. Fale com a recepção.");
+        const turmaId=id(body.turma_id);
+        const existente=await Inscricao.findOne({where:{aluno_id:meuCadastro.id,turma_id:turmaId},transaction});
+        if (existente?.situacao === "ativa") throw erro("Você já está inscrito nesta turma.",409);
+        valor=existente?.id || null;
+        d=dadosInscricao({aluno_id:meuCadastro.id,turma_id:turmaId,situacao:"ativa",data_inscricao:hoje()},!valor);
+      }
       const anterior = valor ? await buscar(Inscricao, valor, { transaction }) : null;
       const final = { ...(anterior?.get({ plain: true }) || {}), ...d };
 
@@ -77,6 +88,7 @@ module.exports = context => {
 
       const novaOcupacao = !anterior || anterior.situacao !== "ativa" || anterior.turma_id !== final.turma_id || anterior.aluno_id !== final.aluno_id;
       if (final.situacao === "ativa") {
+        if (novaOcupacao) await limiteModalidades.validar(usuario.id,transaction,{modalidadeId:turmas.get(final.turma_id).modalidade_id,ignorarInscricao:anterior?.id});
         if (novaOcupacao && (!usuario.ativo || usuario.perfil !== "ALUNO" || aluno.situacao !== "ativo")) {
           throw erro("A inscrição exige um aluno ativo com conta ativa e perfil ALUNO.");
         }
@@ -92,6 +104,18 @@ module.exports = context => {
 
   return {
     turmas: {
+      async disponiveisAluno(usuario) {
+        if (usuario.perfil !== "ALUNO") throw erro("Área exclusiva do aluno.",403);
+        const [turmas,contagens,aluno]=await Promise.all([
+          Turma.findAll({include:includesTurma,order:[["id","ASC"]]}),
+          Inscricao.count({attributes:["turma_id"],where:{situacao:"ativa"},group:["turma_id"]}),
+          Aluno.findOne({where:{usuario_id:usuario.id},attributes:["id"]}),
+        ]);
+        const minhas=aluno ? await Inscricao.findAll({where:{aluno_id:aluno.id},attributes:["turma_id","situacao"]}) : [];
+        const ocupadas=new Map(contagens.map(c=>[c.turma_id,Number(c.count)]));
+        const situacoes=new Map(minhas.map(i=>[i.turma_id,i.situacao]));
+        return turmas.map(t=>({...t.get({plain:true}),vagas_disponiveis:Math.max(0,t.capacidade-(ocupadas.get(t.id)||0)),minha_inscricao:situacoes.get(t.id)||null}));
+      },
       listar: () => Turma.findAll({ include: includesTurma, order: [["id", "ASC"]] }),
       async obter(valor) { return buscar(Turma, valor, { include: includesTurma }); },
       async criar(body) {
@@ -110,12 +134,14 @@ module.exports = context => {
         const d = dadosTurma(body, false);
         const novosHorarios = body.horarios === undefined ? undefined : horariosService.validar(body.horarios);
         return sequelize.transaction(async transaction => {
+          await limiteModalidades.bloquear(transaction);
           await horariosService.bloquear(transaction);
           const turma = await buscar(Turma, valor, { transaction, lock: transaction.LOCK.UPDATE });
           if (d.capacidade !== undefined && d.capacidade < await ocupacao(turma.id, transaction)) {
             throw erro("A capacidade não pode ser menor que a quantidade de inscrições ativas.");
           }
           Object.assign(d, await relacoesTurma(body, turma, transaction));
+          if (d.modalidade_id !== undefined && d.modalidade_id !== turma.modalidade_id && await ocupacao(turma.id,transaction)) throw erro("Uma turma com inscrições ativas não pode trocar de modalidade. Transfira ou cancele as inscrições antes.");
           const horarios = novosHorarios === undefined ? (await HorarioTurma.findAll({where:{turma_id:turma.id},transaction})).map(h=>({dia_semana:h.dia_semana,hora_inicio:h.hora_inicio.slice(0,5),hora_fim:h.hora_fim.slice(0,5)})) : novosHorarios;
           await horariosService.conferir(d.treinador_id || turma.treinador_id, turma.id, horarios, transaction);
           await turma.update(d, { transaction });
@@ -126,6 +152,11 @@ module.exports = context => {
       async excluir(valor) { await (await buscar(Turma, valor)).destroy(); },
     },
     inscricoes: {
+      inscrever(body,usuario) {
+        if (usuario.perfil !== "ALUNO") throw erro("Área exclusiva do aluno.",403);
+        if (Object.keys(body).some(campo=>campo !== "turma_id")) throw erro("Informe apenas a turma desejada.");
+        return salvarInscricao(null,body,usuario);
+      },
       async listar(usuario) {
         if (usuario.perfil === "ADMIN") return Inscricao.findAll({ include: includesInscricao, order: [["id", "ASC"]] });
         const aluno = await Aluno.findOne({ where: { usuario_id: usuario.id } });

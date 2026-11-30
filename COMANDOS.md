@@ -208,3 +208,23 @@ Roteiro para demonstrar os fluxos:
 5. Sair da conta e tentar abrir `/home`: o sistema volta ao login.
 
 Os testes do backend cobrem o CRUD, isolamento dos registros, operações administrativas negadas a aluno/treinador, autoria de avisos, datas, matrículas e vagas concorrentes, conflitos de horários e reversão de transações com falha. Os testes do frontend cobrem preparação de formulários, filtros, agenda e resumos. Execute `npm test` em cada pasta e `npm run build` no frontend antes da entrega.
+
+## 15. Limite de modalidades do plano
+
+Para criar, transferir ou reativar uma inscrição ativa, o aluno precisa de contrato com status ATIVO. A API conta modalidades diferentes das inscrições ativas, incluindo o destino da operação: duas turmas de Jiu-Jitsu contam como uma modalidade. Inscrições inativas/canceladas não entram na conta.
+
+Se houver mais de um contrato ativo, vale o maior limite entre eles, sem somar limites. Um contrato com limite de modalidades vazio/nulo permite modalidades ilimitadas. O status continua manual: a data de término não encerra o contrato automaticamente, e desativar a oferta de um plano não remove direitos de um contrato existente.
+
+Reduzir o limite de um plano, mudar um contrato ou cancelar/excluir o último contrato não pode deixar inscrições ativas acima do direito contratado. Ajuste as inscrições primeiro ou mantenha outro contrato com cobertura suficiente. Alterações rejeitadas são desfeitas integralmente. Turmas com inscrições ativas não podem trocar de modalidade; antes, transfira/cancele as inscrições.
+
+As verificações são feitas no backend em transação, com serialização das alterações de inscrições e limites para impedir ultrapassagens por requisições simultâneas. Não há novas entidades, migrations ou seeds. Cadastros antigos não são modificados automaticamente: se já ultrapassarem o plano, ajuste-os antes de novas inscrições ou alterações contratuais.
+
+## 16. Inscrição pelo próprio aluno
+
+Entre como aluno e abra **Turmas → Inscrever-se → Confirmar inscrição**. A tela mostra as vagas disponíveis, identifica turmas lotadas e bloqueia o botão das turmas em que o aluno já está inscrito. A nova inscrição atualiza o resumo, a agenda e as inscrições do aluno.
+
+A rota `GET /aluno/turmas` retorna o catálogo com contagem de vagas e apenas a situação da inscrição do próprio usuário, sem listar os inscritos das outras contas. A rota `POST /aluno/inscricoes` recebe somente `turma_id`: aluno, data atual e situação ativa são determinados no backend pela sessão. Ela não permite escolher outra pessoa ou alterar arbitrariamente datas e situações.
+
+A confirmação exige cadastro de aluno ativo, contrato ativo, limite de modalidades e vaga. Duas solicitações concorrentes não ultrapassam a capacidade nem geram inscrição duplicada. Se houver uma inscrição anterior inativa/cancelada, a confirmação reativa o mesmo registro com a data da reinscrição e verifica novamente todos os limites. A situação ativa já existente retorna mensagem de inscrição duplicada.
+
+As vagas exibidas podem mudar enquanto outro usuário se inscreve; a API sempre confere novamente ao confirmar. A administração continua responsável por cancelamentos e alterações gerais de inscrições. Esta funcionalidade não exige novas tabelas, migrations ou seeds.

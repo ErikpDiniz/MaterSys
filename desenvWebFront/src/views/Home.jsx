@@ -1,4 +1,5 @@
 import ResumoAluno from "./ResumoAluno.jsx";
+import TurmasAluno from "./TurmasAluno.jsx";
 import AvisosTurma from "./AvisosTurma.jsx";
 import { useState } from "react";
 import AgendaAulas from "../components/AgendaAulas.jsx";
@@ -62,6 +63,7 @@ function Cadastros() {
     finally { setSalvando(false); }
   }
   const falhasOutras = Object.keys(falhas).filter(nome => nome !== aba);
+  if (aba === "turmas" && !admin) return <AcademiaLayout usuario={usuario} logout={logout} aba={aba} trocarAba={trocarAba}><TurmasAluno aoInscrever={carregar}/></AcademiaLayout>;
   if (aba === "avisos") return <AcademiaLayout usuario={usuario} logout={logout} aba={aba} trocarAba={trocarAba}><AvisosTurma usuario={usuario}/></AcademiaLayout>;
   return <AcademiaLayout usuario={usuario} logout={logout} aba={aba} trocarAba={trocarAba}>
     {exclusao && <ConfirmarExclusao nome={nomeRegistro(aba,exclusao)} ocupado={salvando} confirmar={confirmarExclusao} cancelar={() => setExclusao(null)} erro={erroExclusao}/> }

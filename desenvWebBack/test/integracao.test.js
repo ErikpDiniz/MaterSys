@@ -12,6 +12,7 @@ test("Integração PostgreSQL: login, permissões e CRUD de todas as entidades",
   const base = "http://127.0.0.1:" + server.address().port;
   const prefix = "teste-" + Date.now();
   const criados = { usuarios: [], planos: [], contratos: [], modalidades: [], turmas: [], inscricoes: [], alunos: [] };
+  const contratosInscricao=[];
   async function api(path, method = "GET", body, token) {
     const response = await fetch(base + path, {
       method, headers: { "Content-Type": "application/json", ...(token ? { Authorization: "Bearer " + token } : {}) },
@@ -175,6 +176,12 @@ test("Integração PostgreSQL: login, permissões e CRUD de todas as entidades",
       assert.equal(aAluno3.status, 201);
       criados.alunos.push(aAluno3.body.id);
 
+      const planoInscricao=await modelos.Plano.findOne({where:{limite_modalidades:null,ativo:true}});
+      for (const u of [uAluno1,uAluno2,uAluno3]) {
+        const c=await api("/contratos","POST",{usuario_id:u.body.id,plano_id:planoInscricao.id,data_inicio:"2026-01-01",data_fim:"2026-12-31"},admin);
+        assert.equal(c.status,201);contratosInscricao.push(c.body.id);criados.contratos.push(c.body.id);
+      }
+
       // data obrigatória e válida
       assert.equal((await api("/inscricoes", "POST", { aluno_id: aAluno1.body.id, turma_id: turmaId, data_inscricao: "data-errada", situacao: "ativa" }, admin)).status, 400);
       // aluno inexistente
@@ -206,6 +213,7 @@ test("Integração PostgreSQL: login, permissões e CRUD de todas as entidades",
 
     await t.test("Limpeza das fixtures de Modalidade, Turma e Inscrição", async () => {
       for (const id of criados.inscricoes) assert.equal((await api("/inscricoes/" + id, "DELETE", undefined, admin)).status, 204);
+      for (const id of contratosInscricao) assert.equal((await api("/contratos/"+id,"DELETE",undefined,admin)).status,204);
       for (const id of criados.alunos) assert.equal((await api("/alunos/" + id, "DELETE", undefined, admin)).status, 204);
       // usuários dos alunos de inscrição criados neste bloco
       for (let i = criados.usuarios.length - 3; i < criados.usuarios.length; i++) {

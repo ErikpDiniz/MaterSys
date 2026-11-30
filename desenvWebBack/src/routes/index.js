@@ -7,6 +7,9 @@ module.exports = (modelos) => {
   router.use(require("./authRoutes")(auth));
   router.use(autenticar);
   router.get("/auth/me", (req, res) => res.json({ usuario: req.usuario }));
+  const aluno=require("../controllers/alunoController")(servicos);
+  router.get("/aluno/turmas",aluno.turmas);
+  router.post("/aluno/inscricoes",aluno.inscrever);
   const avisos=require("../controllers/avisosController")(require("../services/avisosService")(modelos));
   router.get("/avisos/turmas",avisos.turmas);
   router.get("/avisos",avisos.listar);

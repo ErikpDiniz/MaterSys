@@ -10,8 +10,9 @@ test("Regressões QOL: permissões, vínculos e vagas concorrentes", { skip: !pr
   await once(server, "listening");
   const base = "http://127.0.0.1:" + server.address().port;
   const prefix = "qol-" + crypto.randomUUID().slice(0, 8);
-  const criados = { usuarios: [], alunos: [], treinadores: [], modalidades: [], turmas: [], inscricoes: [] };
+  const criados = { usuarios: [], alunos: [], treinadores: [], modalidades: [], turmas: [], inscricoes: [], planos: [], contratos: [] };
   let sequencia = 0;
+  let planoLivre;
   async function api(route, method = "GET", body, token = admin) {
     const r = await fetch(base + route, { method, headers: { "Content-Type": "application/json", ...(token ? { Authorization: "Bearer " + token } : {}) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
     return { status: r.status, body: r.status === 204 ? null : await r.json() };
@@ -29,6 +30,7 @@ test("Regressões QOL: permissões, vínculos e vagas concorrentes", { skip: !pr
   async function aluno() {
     const u = await usuario();
     const a = await criar("alunos", { usuario_id: u.id, matricula: prefix + (++sequencia), nascimento: "2000-01-01", data_ingresso: "2026-01-01", telefone: "11999999999" });
+    await criar("contratos", {usuario_id:u.id,plano_id:planoLivre.id,data_inicio:"2026-01-01",data_fim:"2026-12-31"});
     return { ...a, conta: u };
   }
   let modalidade, treinador;
@@ -39,10 +41,102 @@ test("Regressões QOL: permissões, vínculos e vagas concorrentes", { skip: !pr
   try {
     const login = await api("/login", "POST", { email: process.env.ADMIN_SEED_EMAIL || "admin@teste.com", senha: process.env.ADMIN_SEED_PASSWORD || "123456" }, null);
     assert.equal(login.status, 200); admin = login.body.token;
+    planoLivre=await criar("planos",{nome:prefix+" ilimitado",valor_mensal:"100.00",limite_modalidades:null});
     const [a1, a2, a3] = await Promise.all([aluno(), aluno(), aluno()]);
     const contaTreinador = await usuario("TREINADOR");
     treinador = await criar("treinadores", { usuario_id: contaTreinador.id, especializacao: "Boxe", data_ingresso: "2026-01-01" });
     modalidade = await criar("modalidades", { nome: prefix });
+
+    await t.test("Aluno se inscreve somente por sua conta, sem duplicar e com reativação validada", async () => {
+      const a=await aluno();
+      const token=(await api("/login","POST",{email:a.conta.email,senha:"123456"},null)).body.token;
+      const tr=await turma(2);
+      for (const body of [{turma_id:tr.id,aluno_id:a1.id},{turma_id:tr.id,situacao:"inativa"},{turma_id:tr.id,data_inscricao:"2000-01-01"}]) assert.equal((await api("/aluno/inscricoes","POST",body,token)).status,400);
+      assert.equal((await api("/aluno/inscricoes","POST",{turma_id:tr.id},admin)).status,403);
+      const r=await api("/aluno/inscricoes","POST",{turma_id:tr.id},token);
+      assert.equal(r.status,201);criados.inscricoes.push(r.body.id);
+      assert.equal(r.body.aluno_id,a.id);assert.equal(r.body.situacao,"ativa");
+      assert.equal(r.body.data_inscricao,require("../src/utils/validacoes").hoje());
+      assert.equal((await api("/aluno/inscricoes","POST",{turma_id:tr.id},token)).status,409);
+      const catalogo=(await api("/aluno/turmas","GET",undefined,token)).body;
+      const minha=catalogo.find(t=>t.id===tr.id);
+      assert.equal(minha.vagas_disponiveis,1);assert.equal(minha.minha_inscricao,"ativa");
+      assert.equal(minha.inscricoes,undefined);
+      await api("/inscricoes/"+r.body.id,"PUT",{situacao:"cancelada"});
+      const reativada=await api("/aluno/inscricoes","POST",{turma_id:tr.id},token);
+      assert.equal(reativada.status,201);assert.equal(reativada.body.id,r.body.id);
+      assert.equal(await modelos.Inscricao.count({where:{aluno_id:a.id,turma_id:tr.id}}),1);
+      const semCadastro=await usuario();
+      const semToken=(await api("/login","POST",{email:semCadastro.email,senha:"123456"},null)).body.token;
+      assert.equal((await api("/aluno/inscricoes","POST",{turma_id:tr.id},semToken)).status,400);
+    });
+
+    await t.test("Autoinscrição respeita vagas concorrentes e limite do plano", async () => {
+      const a=await aluno(),b=await aluno();
+      const tokenA=(await api("/login","POST",{email:a.conta.email,senha:"123456"},null)).body.token;
+      const tokenB=(await api("/login","POST",{email:b.conta.email,senha:"123456"},null)).body.token;
+      const tr=await turma(1);
+      const rs=await Promise.all([api("/aluno/inscricoes","POST",{turma_id:tr.id},tokenA),api("/aluno/inscricoes","POST",{turma_id:tr.id},tokenB)]);
+      for (const r of rs) if(r.status===201)criados.inscricoes.push(r.body.id);
+      assert.deepEqual(rs.map(r=>r.status).sort(),[201,400]);
+      assert.equal(await modelos.Inscricao.count({where:{turma_id:tr.id,situacao:"ativa"}}),1);
+      const basico=await criar("planos",{nome:prefix+" auto básico",valor_mensal:"120.00",limite_modalidades:1});
+      const c=await modelos.Contrato.findOne({where:{usuario_id:a.usuario_id}});
+      await api("/contratos/"+c.id,"PUT",{plano_id:basico.id});
+      const ta=await turma(5);
+      const primeira=await api("/aluno/inscricoes","POST",{turma_id:ta.id},tokenA);
+      assert.equal(primeira.status,201);criados.inscricoes.push(primeira.body.id);
+      const m=await criar("modalidades",{nome:prefix+" auto outra"});
+      const tb=await criar("turmas",{modalidade_id:m.id,treinador_id:treinador.id,nivel:prefix,local:"Sala",capacidade:5});
+      const negada=await api("/aluno/inscricoes","POST",{turma_id:tb.id},tokenA);
+      assert.equal(negada.status,400);assert.equal(negada.body.mensagem,"O limite do seu plano é 1 modalidade.");
+      assert.equal(await modelos.Inscricao.count({where:{aluno_id:a.id,turma_id:tb.id}}),0);
+    });
+
+    await t.test("Plano limita modalidades distintas, preserva transferências e exige contrato ativo", async () => {
+      const a=await aluno();
+      const contrato=await modelos.Contrato.findOne({where:{usuario_id:a.usuario_id}});
+      const basico=await criar("planos",{nome:prefix+" básico",valor_mensal:"120.00",limite_modalidades:1});
+      const standard=await criar("planos",{nome:prefix+" standard",valor_mensal:"220.00",limite_modalidades:2});
+      assert.equal((await api("/contratos/"+contrato.id,"PUT",{plano_id:basico.id})).status,200);
+      const modB=await criar("modalidades",{nome:prefix+" B"});
+      const ta=await turma(10), ta2=await turma(10);
+      const tb=await criar("turmas",{modalidade_id:modB.id,treinador_id:treinador.id,nivel:prefix,capacidade:10,local:"Sala B"});
+      const tb2=await criar("turmas",{modalidade_id:modB.id,treinador_id:treinador.id,nivel:prefix,capacidade:10,local:"Sala B2"});
+      const ia=await criar("inscricoes",inscricao(a,ta));
+      const ia2=await criar("inscricoes",inscricao(a,ta2));
+      assert.equal((await api("/inscricoes","POST",inscricao(a,tb))).status,400);
+      const ib=await criar("inscricoes",inscricao(a,tb,"cancelada"));
+      assert.equal((await api("/inscricoes/"+ib.id,"PUT",{situacao:"ativa"})).status,400);
+      assert.equal((await api("/inscricoes/"+ia2.id,"PUT",{turma_id:tb2.id})).status,400);
+      await api("/inscricoes/"+ia.id,"PUT",{situacao:"cancelada"});
+      assert.equal((await api("/inscricoes/"+ia2.id,"PUT",{turma_id:tb2.id})).status,200);
+      assert.equal((await api("/turmas/"+tb2.id,"PUT",{modalidade_id:modalidade.id})).status,400);
+      const c2=await criar("contratos",{usuario_id:a.usuario_id,plano_id:standard.id,data_inicio:"2026-01-01",data_fim:"2026-12-31"});
+      assert.equal((await api("/inscricoes/"+ia.id,"PUT",{situacao:"ativa"})).status,200);
+      assert.equal((await api("/contratos/"+c2.id,"PUT",{status:"CANCELADO"})).status,400);
+      assert.equal((await api("/contratos/"+c2.id,"DELETE")).status,400);
+      assert.equal((await api("/planos/"+standard.id,"PUT",{limite_modalidades:1})).status,400);
+      assert.equal((await modelos.Plano.findByPk(standard.id)).limite_modalidades,2);
+      await api("/inscricoes/"+ia.id,"PUT",{situacao:"cancelada"});
+      await api("/inscricoes/"+ia2.id,"PUT",{situacao:"cancelada"});
+      assert.equal((await api("/contratos/"+c2.id,"PUT",{status:"ENCERRADO"})).status,200);
+      assert.equal((await api("/contratos/"+contrato.id,"PUT",{status:"ENCERRADO"})).status,200);
+      assert.equal((await api("/inscricoes/"+ib.id,"PUT",{situacao:"ativa"})).status,400);
+      assert.equal((await modelos.Inscricao.findByPk(ib.id)).situacao,"cancelada");
+    });
+
+    await t.test("Inscrições concorrentes não ultrapassam a última modalidade permitida", async () => {
+      const a=await aluno();
+      const plano=await criar("planos",{nome:prefix+" concorrência",valor_mensal:"120.00",limite_modalidades:1});
+      const c=await modelos.Contrato.findOne({where:{usuario_id:a.usuario_id}});
+      await api("/contratos/"+c.id,"PUT",{plano_id:plano.id});
+      const mod=await criar("modalidades",{nome:prefix+" concorrente"});
+      const t1=await turma(10),t2=await criar("turmas",{modalidade_id:mod.id,treinador_id:treinador.id,nivel:prefix,capacidade:10,local:"Sala"});
+      const r=await Promise.all([api("/inscricoes","POST",inscricao(a,t1)),api("/inscricoes","POST",inscricao(a,t2))]);
+      for (const item of r) if (item.status===201) criados.inscricoes.push(item.body.id);
+      assert.deepEqual(r.map(item=>item.status).sort(),[201,400]);
+    });
 
     await t.test("Vínculos de identidade não transferem inscrições e turmas para outra conta", async () => {
       const outroAluno=await usuario(), outroTreinador=await usuario("TREINADOR");
@@ -394,7 +488,7 @@ test("Regressões QOL: permissões, vínculos e vagas concorrentes", { skip: !pr
       } finally { await transaction.rollback(); }
     });
   } finally {
-    for (const [nome, model] of [["inscricoes", modelos.Inscricao], ["turmas", modelos.Turma], ["modalidades", modelos.Modalidade], ["alunos", modelos.Aluno], ["treinadores", modelos.Treinador], ["usuarios", modelos.Usuario]]) {
+    for (const [nome, model] of [["inscricoes", modelos.Inscricao], ["turmas", modelos.Turma], ["modalidades", modelos.Modalidade], ["alunos", modelos.Aluno], ["treinadores", modelos.Treinador], ["contratos", modelos.Contrato], ["planos", modelos.Plano], ["usuarios", modelos.Usuario]]) {
       if (criados[nome].length) await model.destroy({ where: { id: criados[nome] } });
     }
     await new Promise(resolve => server.close(resolve));
