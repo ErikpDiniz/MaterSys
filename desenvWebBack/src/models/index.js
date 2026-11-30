@@ -7,15 +7,28 @@ function criarModelos(sequelize) {
   const Contrato = require("./contrato")(sequelize, DataTypes);
   const Aluno = require("./aluno")(sequelize, DataTypes);
   const Treinador = require("./treinador")(sequelize, DataTypes);
-  const modelos = { Usuario, Aluno, Treinador, Plano, Contrato };
+  const Modalidade = require("./modalidade")(sequelize, DataTypes);
+  const Turma = require("./turma")(sequelize, DataTypes);
+  const Inscricao = require("./inscricao")(sequelize, DataTypes);
+  const HorarioTurma = require("./horarioTurma")(sequelize, DataTypes);
+  const Aviso = require("./aviso")(sequelize, DataTypes);
+  const modelos = { Usuario, Aluno, Treinador, Plano, Contrato, Modalidade, Turma, Inscricao, HorarioTurma, Aviso };
   Aluno.associate(modelos);
   Treinador.associate(modelos);
-  Usuario.hasOne(Aluno, { foreignKey: "usuario_id", as: "cadastroAluno" });
-  Usuario.hasOne(Treinador, { foreignKey: "usuario_id", as: "cadastroTreinador" });
-  Usuario.hasMany(Contrato, { foreignKey: "usuario_id", as: "contratos" });
+  Turma.associate(modelos);
+  Inscricao.associate(modelos);
+  Usuario.associate(modelos);
   Contrato.belongsTo(Usuario, { foreignKey: "usuario_id", as: "aluno" });
   Plano.hasMany(Contrato, { foreignKey: "plano_id", as: "contratos" });
   Contrato.belongsTo(Plano, { foreignKey: "plano_id", as: "plano" });
+  Modalidade.hasMany(Turma, { foreignKey: "modalidade_id", as: "turmas" });
+  Treinador.hasMany(Turma, { foreignKey: "treinador_id", as: "turmas" });
+  Turma.hasMany(Inscricao, { foreignKey: "turma_id", as: "inscricoes" });
+  Turma.hasMany(HorarioTurma, { foreignKey: "turma_id", as: "horarios" });
+  HorarioTurma.belongsTo(Turma, { foreignKey: "turma_id", as: "turma" });
+  Aviso.belongsTo(Turma, {foreignKey:"turma_id",as:"turma"});
+  Aviso.belongsTo(Usuario, {foreignKey:"autor_id",as:"autor"});
+  Aluno.hasMany(Inscricao, { foreignKey: "aluno_id", as: "inscricoes" });
   return { sequelize, ...modelos };
 }
 

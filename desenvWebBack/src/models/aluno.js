@@ -37,7 +37,8 @@ module.exports = (sequelize, DataTypes) => {
     situacao: {
       type: DataTypes.STRING,
       allowNull: false,
-      defaultValue: 'ativo'
+      defaultValue: 'ativo',
+      validate: { isIn: [['ativo', 'inativo', 'trancado']] }
     }
   }, {
     sequelize,
