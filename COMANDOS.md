@@ -1,122 +1,101 @@
-# Comandos para rodar o sistema
+# Como rodar o IRONGATE
 
-## 1. Primeira configuração do banco
+Abra a pasta do repositório no VS Code. Os exemplos usam PowerShell e começam na raiz, onde ficam `desenvWebBack` e `desenvWebFront`. O projeto foi testado com Node.js 24, npm e PostgreSQL.
 
-O servidor PostgreSQL deve estar em execução. Abrir o pgAdmin, sozinho, não necessariamente inicia o servidor.
+**Se o sistema já rodava neste computador**, ligue o PostgreSQL e siga diretamente as etapas 2 e 3. Os cadastros ficam salvos entre as sessões.
+
+## 1. Preparar um computador pela primeira vez
+
+Comece com o servidor PostgreSQL em execução. No terminal, instale as dependências dos dois projetos.
 
 ```powershell
-# Entre no backend. Ajuste este caminho em outros computadores.
-cd "$env:USERPROFILE\Documents\GitHub\MaterSys\desenvWebBack"
-
-# Instale as dependências nas versões do package-lock.json.
+cd desenvWebFront
+npm ci
+cd ..\desenvWebBack
 npm ci
 
-# Crie o .env apenas se ele ainda não existir, preservando os dados locais.
+# Crie a configuração local apenas na primeira vez.
 if (!(Test-Path .env)) { Copy-Item .env.example .env }
-
-# Preencha DB_HOST, DB_PORT, DB_NAME, DB_USER e DB_PASSWORD.
-# Nesta máquina o nome do banco é desenvweb_am.
 notepad .env
+```
 
-# SOMENTE se JWT_SECRET estiver vazio, gere uma chave e copie
-# o resultado para JWT_SECRET no .env. Não publique essa chave.
-# Se JWT_SECRET já estiver preenchido, mantenha a chave existente.
+Preencha `DB_HOST`, `DB_PORT`, `DB_USER` e `DB_PASSWORD` com os dados do seu PostgreSQL. Em `DB_NAME`, informe o banco desejado. O banco usado na apresentação se chama `desenvweb_am`. Se `JWT_SECRET` estiver vazio, gere uma chave com o comando abaixo, copie o resultado para esse campo e salve o arquivo. Mantenha o `.env` local.
+
+```powershell
 node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"
+```
 
-# SOMENTE se o banco configurado no .env ainda não existir:
-# npm run db:create
+Ainda em `desenvWebBack`, execute `npm run db:create` **somente se o banco escolhido ainda precisar ser criado**. Depois, prepare as tabelas e os registros iniciais.
 
-# Crie as tabelas aplicando as migrations pendentes.
+```powershell
+# Aplica as migrations pendentes.
 npm run db:migrate
-
-# Insira os dados demonstrativos. O histórico evita repetir os seeds aplicados.
+# Carrega os registros iniciais, incluindo as contas da etapa 4.
 npm run db:seed
-
-# Confira se todas as migrations estão com status 'up'.
+# Cada migration aplicada aparece com o status up.
 npm run db:migrate:status
 ```
 
-O modelo completo de configuração está em `desenvWebBack/.env.example`. As credenciais ficam somente no backend.
+Para carregar também turmas com alunos, horários e avisos para a apresentação, consulte a etapa 17. Depois de receber mudanças do grupo, execute `npm ci` na pasta cujo arquivo de dependências mudou e `npm run db:migrate` no backend se houver novas migrations.
 
-**Nesta máquina, o banco e os dados demonstrativos já estão preparados. No uso diário, comece pela etapa 2.**
+## 2. Iniciar o backend
 
-## 2. Terminal 1 — backend
-
-```powershell
-# Entre na pasta do backend.
-cd "$env:USERPROFILE\Documents\GitHub\MaterSys\desenvWebBack"
-
-# Inicie a API; o nodemon reinicia após mudanças no código.
-# Mantenha este terminal aberto.
-npm run dev
-
-# Para encerrar, pressione Ctrl+C neste terminal.
-```
-
-A porta é definida por `PORT` no `.env`: atualmente **8080** nesta máquina.
-Confira a conexão em http://localhost:8080/health. Se mudar a porta, ajuste esse endereço.
-
-## 3. Terminal 2 — frontend
+Abra um terminal na raiz do projeto.
 
 ```powershell
-# Abra OUTRO terminal e entre no frontend.
-cd "$env:USERPROFILE\Documents\GitHub\MaterSys\desenvWebFront"
-
-# Instale na primeira utilização ou após mudanças nas dependências.
-npm ci
-
-# Inicie a interface; mantenha este terminal aberto.
+cd desenvWebBack
 npm run dev
-
-# Para encerrar, pressione Ctrl+C neste terminal.
 ```
 
-Abra **http://localhost:5173**. O frontend encaminha as chamadas para a porta configurada no backend. Ao alterar essa porta, reinicie também o frontend.
+Mantenha o terminal aberto. Para conferir a conexão com o banco, abra o endereço mostrado pelo backend e acrescente `/health`. Por exemplo, com `PORT=3000`, use [localhost:3000/health](http://localhost:3000/health). A resposta deve mostrar `"banco": "conectado"`.
 
-## 4. Contas de demonstração
+## 3. Iniciar o frontend
+
+Abra um segundo terminal na raiz do projeto.
+
+```powershell
+cd desenvWebFront
+npm run dev
+```
+
+Abra o [site local](http://localhost:5173). O frontend encaminha as chamadas para a porta configurada no backend. Se alterar `PORT`, reinicie os dois processos. Para encerrar o sistema, pressione `Ctrl+C` em cada terminal.
+
+## 4. Entrar com as contas iniciais
+
+Em um banco recém-preparado com os seeders de desenvolvimento, as contas padrão são as seguintes.
 
 | Perfil | Email | Senha |
-|---|---|---|
+| --- | --- | --- |
 | Administrador | admin@teste.com | 123456 |
-| Aluno | aluno@teste.com | 123456 |
-| Treinador | treinador@teste.com | 123456 |
+| João | joao@gmail.com | joao123 |
+| André | andre@irongate.com | andre123 |
 
-As contas são criadas pelos seeds de desenvolvimento. ADMIN_SEED_EMAIL e ADMIN_SEED_PASSWORD podem alterar a conta inicial do administrador antes do primeiro seed.
 
-## 5. Verificar antes do commit
+## 5. Testar antes de entregar
+
+Com o PostgreSQL em execução, abra um terminal na raiz.
 
 ```powershell
-# Use um terminal livre e entre no backend.
-cd "$env:USERPROFILE\Documents\GitHub\MaterSys\desenvWebBack"
-
-# Teste login, permissões e cadastros.
-# O PostgreSQL deve estar aberto e o usuário do .env precisa poder criar bancos.
-# O comando cria um banco temporário, aplica migrations e seeds e o remove ao terminar.
+cd desenvWebBack
+# Cria um banco temporário, aplica migrations e seeds, testa a API e remove o banco.
+# O usuário do PostgreSQL configurado no .env precisa poder criar bancos.
 npm test
 
-# Confira as migrations aplicadas.
-npm run db:migrate:status
-
-# Entre no frontend e confira os testes e a compilação.
 cd ..\desenvWebFront
+# Executa os testes do frontend e gera a versão de produção em dist.
 npm test
 npm run build
-
-# Volte à raiz e confira os arquivos alterados antes de commitar.
-cd ..
-git status
-
-# Não inclua .env, node_modules ou dist no commit.
 ```
 
-## 6. Se não conectar
+## 6. Resolver problemas ao iniciar
 
-- Confira se o servidor PostgreSQL está rodando e se o banco `desenvweb_am` existe.
-- Confira as variáveis do `.env`, sem publicar senhas.
-- Se faltarem tabelas, execute `npm run db:migrate` dentro do backend.
-- Mantenha os dois terminais abertos.
-- Se a porta estiver ocupada, confira se já existe outra instância do projeto aberta antes de iniciar novamente.
-
+| Sintoma | O que conferir |
+| --- | --- |
+| O terminal diz que `nodemon` ou `vite` não é reconhecido | Rode `npm ci` na pasta que apresentou o erro e tente `npm run dev` novamente. |
+| A API não conecta ao banco | Confira se o servidor PostgreSQL está em execução e se o nome do banco e as credenciais correspondem ao `.env` do backend. |
+| Faltam tabelas ou registros iniciais | Na pasta do backend, confira `npm run db:migrate:status`, aplique as migrations pendentes e execute os seeds da etapa 1. |
+| O site abre, mas não carrega os cadastros | Consulte `/health` na porta do backend e confira se os dois terminais continuam em execução. |
+| A porta já está ocupada | Confira se outra instância está aberta. Para reiniciá-la, pressione `Ctrl+C` no terminal correspondente e execute `npm run dev` novamente. |
 
 ## 7. Organização e regras dos cadastros
 
@@ -165,7 +144,7 @@ A rota autenticada `GET /treinador/turmas` é exclusiva de TREINADOR e seleciona
 
 ## 11. Agenda de aulas
 
-O aluno entra pela **Minha agenda**, contendo apenas turmas com inscrição ativa. O treinador acessa **Minha agenda** pelo menu, com as turmas que leciona e o botão para consultar os inscritos. Há opções de semana completa e de hoje (horário de São Paulo).
+O aluno entra por **Meu resumo** e abre **Minha agenda** pelo menu para ver as turmas em que tem inscrição ativa. O treinador acessa **Minha agenda** pelo menu, com as turmas que leciona e o botão para consultar os inscritos. Há opções de semana completa e de hoje (horário de São Paulo).
 
 A agenda usa registros da tabela `horarios_turma`, vinculados à turma, com `dia_semana` (0 = segunda, 6 = domingo), `hora_inicio` e `hora_fim`. Após atualizar, execute `npm run db:migrate` no backend. A migration preserva todas as turmas e suas descrições anteriores; não tenta convertê-las automaticamente.
 
