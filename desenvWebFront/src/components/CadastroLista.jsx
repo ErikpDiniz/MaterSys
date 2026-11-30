@@ -1,3 +1,4 @@
+import { formatarHorarios } from "../utils/horarios.js";
 import { useState } from "react";
 import { filtrarRegistros, filtrosSituacao, nomeRegistro, situacaoRegistro } from "../utils/listagens.js";
 import { formatarMoeda } from "../utils/dashboard.js";
@@ -31,7 +32,7 @@ export default function CadastroLista({ aba, dados, usuario, admin, salvando, ab
     if (aba === "contratos") return [<Pessoa nome={nome} detalhe={"Contrato #" + String(r.id).padStart(3,"0")}/>,r.plano?.nome || "—",<strong>{formatarMoeda(r.valor_mensal)}</strong>,<span className="date-range">{exibirData(r.data_inicio)}<small>até {exibirData(r.data_fim)}</small></span>,<Status aba={aba} registro={r}/>];
     if (aba === "turmas") {
       const ocupadas = admin && !falhas.inscricoes ? (dados.inscricoes || []).filter(i => i.turma_id === r.id && i.situacao === "ativa").length : null;
-      return [<Pessoa nome={r.modalidade?.nome || "Turma"} detalhe={r.nivel + " · " + r.local}/>,r.treinador?.usuario?.nome || "—",r.horario_semanal || "Não informado",<span className="date-range"><strong>{ocupadas === null ? r.capacidade + " vagas" : ocupadas + "/" + r.capacidade + " ocupadas"}</strong>{ocupadas !== null && <small>{Math.max(0,r.capacidade-ocupadas)} vagas disponíveis</small>}</span>];
+      return [<Pessoa nome={r.modalidade?.nome || "Turma"} detalhe={r.nivel + " · " + r.local}/>,r.treinador?.usuario?.nome || "—",formatarHorarios(r),<span className="date-range"><strong>{ocupadas === null ? r.capacidade + " vagas" : ocupadas + "/" + r.capacidade + " ocupadas"}</strong>{ocupadas !== null && <small>{Math.max(0,r.capacidade-ocupadas)} vagas disponíveis</small>}</span>];
     }
     return [<Pessoa nome={nome}/>,<span className="date-range">{r.turma?.modalidade?.nome || "Turma"}<small>{r.turma?.nivel || ""}</small></span>,exibirData(r.data_inscricao),<Status aba={aba} registro={r}/>];
   }

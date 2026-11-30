@@ -2,16 +2,16 @@ const { Op } = require("sequelize");
 
 module.exports = context => {
   const {
-    Usuario, Aluno, Treinador, Modalidade, Turma, Inscricao, sequelize,
+    Usuario, Aluno, Treinador, Modalidade, Turma, Inscricao, HorarioTurma, sequelize,
     erro, id, texto, data, situacao, capacidade, buscar, includesTurma, includesInscricao,
   } = context;
+  const horariosService = require("./horariosService")(context);
 
   function dadosTurma(body, novo) {
     const d = {};
     if (novo || body.nivel !== undefined) d.nivel = texto(body.nivel, "Nível", 50);
     if (novo || body.capacidade !== undefined) d.capacidade = capacidade(body.capacidade);
     if (novo || body.local !== undefined) d.local = texto(body.local, "Local", 255);
-    if (novo || body.horario_semanal !== undefined) d.horario_semanal = texto(body.horario_semanal || "", "Horário semanal", 5000, true);
     return d;
   }
 
@@ -96,20 +96,30 @@ module.exports = context => {
       async obter(valor) { return buscar(Turma, valor, { include: includesTurma }); },
       async criar(body) {
         const d = dadosTurma(body, true);
+        const horarios = horariosService.validar(body.horarios === undefined ? [] : body.horarios);
         return sequelize.transaction(async transaction => {
-          const turma = await Turma.create({ ...d, ...await relacoesTurma(body, null, transaction) }, { transaction });
+          await horariosService.bloquear(transaction);
+          const relacoes = await relacoesTurma(body, null, transaction);
+          await horariosService.conferir(relacoes.treinador_id, null, horarios, transaction);
+          const turma = await Turma.create({ ...d, ...relacoes }, { transaction });
+          await horariosService.salvar(turma.id, horarios, transaction);
           return Turma.findByPk(turma.id, { include: includesTurma, transaction });
         });
       },
       async atualizar(valor, body) {
         const d = dadosTurma(body, false);
+        const novosHorarios = body.horarios === undefined ? undefined : horariosService.validar(body.horarios);
         return sequelize.transaction(async transaction => {
+          await horariosService.bloquear(transaction);
           const turma = await buscar(Turma, valor, { transaction, lock: transaction.LOCK.UPDATE });
           if (d.capacidade !== undefined && d.capacidade < await ocupacao(turma.id, transaction)) {
             throw erro("A capacidade não pode ser menor que a quantidade de inscrições ativas.");
           }
           Object.assign(d, await relacoesTurma(body, turma, transaction));
+          const horarios = novosHorarios === undefined ? (await HorarioTurma.findAll({where:{turma_id:turma.id},transaction})).map(h=>({dia_semana:h.dia_semana,hora_inicio:h.hora_inicio.slice(0,5),hora_fim:h.hora_fim.slice(0,5)})) : novosHorarios;
+          await horariosService.conferir(d.treinador_id || turma.treinador_id, turma.id, horarios, transaction);
           await turma.update(d, { transaction });
+          if (novosHorarios !== undefined) await horariosService.salvar(turma.id, novosHorarios, transaction);
           return Turma.findByPk(turma.id, { include: includesTurma, transaction });
         });
       },

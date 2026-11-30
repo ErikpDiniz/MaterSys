@@ -17,7 +17,7 @@ export const padroes = {
   planos: { nome: "", descricao: "", valor_mensal: "", limite_modalidades: "", ativo: true },
   contratos: { usuario_id: "", plano_id: "", data_inicio: "", data_fim: "", valor_mensal: "", status: "ATIVO", data_assinatura: "", observacoes: "" },
   modalidades: { nome: "", descricao: "" },
-  turmas: { modalidade_id: "", treinador_id: "", nivel: "", capacidade: "", local: "", horario_semanal: "" },
+  turmas: { modalidade_id: "", treinador_id: "", nivel: "", capacidade: "", local: "", horario_semanal: "", horarios: [] },
   inscricoes: { aluno_id: "", turma_id: "", data_inscricao: "", situacao: "ativa" },
 };
 

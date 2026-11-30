@@ -1,3 +1,4 @@
+import HorariosTurma from "./HorariosTurma.jsx";
 import Icone from "./Icone.jsx";
 const nomes = {usuarios:"usuário",alunos:"aluno",treinadores:"treinador",planos:"plano",contratos:"contrato",modalidades:"modalidade",turmas:"turma",inscricoes:"inscrição"};
 export default function CadastroFormulario({ aba, form, dados, edicao, salvando, campo, salvar, cancelar }) {
@@ -71,7 +72,7 @@ export default function CadastroFormulario({ aba, form, dados, edicao, salvando,
                   {input("nivel", "Nível", "text", true, { maxLength: 50 })}
                   {input("capacidade", "Capacidade (vagas)", "number", true, { min: 1, step: 1 })}
                   {input("local", "Local", "text", true, { maxLength: 255 })}
-                  {input("horario_semanal", "Horário semanal", "text", false, { maxLength: 5000 })}
+                  <HorariosTurma horarios={form.horarios} alterar={valor=>campo("horarios",valor)} anterior={form.horario_semanal}/>
                 </>}
 
                 {aba === "inscricoes" && <>

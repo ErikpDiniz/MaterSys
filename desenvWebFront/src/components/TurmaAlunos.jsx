@@ -1,3 +1,4 @@
+import { formatarHorarios } from "../utils/horarios.js";
 import { useEffect, useRef, useState } from "react";
 import Icone from "./Icone.jsx";
 import { alunosDaTurma } from "../utils/turmaAlunos.js";
@@ -11,7 +12,7 @@ export default function TurmaAlunos({ turma, inscricoes, erro, fechar }) {
   const alunos = alunosDaTurma(inscricoes, turma.id, situacao, busca);
   const ativas = inscricoes.filter(i => i.turma_id === turma.id && i.situacao === "ativa").length;
   return <dialog ref={ref} className="confirmation-dialog turma-dialog" aria-labelledby="turma-alunos-titulo" onCancel={e => { e.preventDefault(); fechar(); }}>
-    <header className="editor-header"><div><p className="eyebrow">ALUNOS DA TURMA</p><h2 id="turma-alunos-titulo">{turma.modalidade?.nome || "Turma"} · {turma.nivel}</h2><p className="muted">{turma.local} · {turma.horario_semanal || "Horário não informado"}</p></div><button className="text-button" onClick={fechar} aria-label="Fechar alunos da turma"><Icone nome="fechar"/></button></header>
+    <header className="editor-header"><div><p className="eyebrow">ALUNOS DA TURMA</p><h2 id="turma-alunos-titulo">{turma.modalidade?.nome || "Turma"} · {turma.nivel}</h2><p className="muted">{turma.local} · {formatarHorarios(turma)}</p></div><button className="text-button" onClick={fechar} aria-label="Fechar alunos da turma"><Icone nome="fechar"/></button></header>
     {erro ? <p className="notice error" role="alert">Não foi possível carregar as inscrições. Feche esta janela e atualize os dados.</p> : <>
       <p className="muted">{ativas} de {turma.capacidade} vagas ocupadas. Somente inscrições ativas ocupam vaga.</p>
       <div className="list-toolbar"><label className="search-field"><Icone nome="busca"/><span className="sr-only">Buscar aluno na turma</span><input type="search" autoFocus value={busca} onChange={e => setBusca(e.target.value)} placeholder="Nome ou matrícula"/></label><label className="status-filter"><span className="sr-only">Situação da inscrição na turma</span><select value={situacao} onChange={e => setSituacao(e.target.value)}><option value="ativa">Ativas</option><option value="inativa">Inativas</option><option value="cancelada">Canceladas</option><option value="todas">Todas as situações</option></select></label></div>

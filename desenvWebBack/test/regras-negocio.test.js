@@ -44,6 +44,89 @@ test("Regressões QOL: permissões, vínculos e vagas concorrentes", { skip: !pr
     treinador = await criar("treinadores", { usuario_id: contaTreinador.id, especializacao: "Boxe", data_ingresso: "2026-01-01" });
     modalidade = await criar("modalidades", { nome: prefix });
 
+    await t.test("Grade estruturada salva vários dias e rejeita sobreposições sem alterar a turma", async () => {
+      const tr = await turma(5);
+      const horarios = [{dia_semana:0,hora_inicio:"19:00",hora_fim:"20:00"},{dia_semana:2,hora_inicio:"18:00",hora_fim:"19:30"}];
+      let r=await api("/turmas/"+tr.id,"PUT",{horarios});
+      assert.equal(r.status,200); assert.equal(r.body.horarios.length,2);
+      assert.equal((await api("/turmas/"+tr.id)).body.horarios[1].hora_fim,"19:30:00");
+      const invalido=await api("/turmas/"+tr.id,"PUT",{nivel:"Não deve salvar",horarios:[...horarios,{dia_semana:0,hora_inicio:"19:30",hora_fim:"21:00"}]});
+      assert.equal(invalido.status,400); assert.equal((await modelos.Turma.findByPk(tr.id)).nivel,tr.nivel);
+      assert.equal(await modelos.HorarioTurma.count({where:{turma_id:tr.id}}),2);
+      const outra=await turma();
+      assert.equal((await api("/turmas/"+outra.id,"PUT",{horarios:[{dia_semana:0,hora_inicio:"19:30",hora_fim:"20:30"}]})).status,400);
+      assert.equal((await api("/turmas/"+outra.id,"PUT",{horarios:[{dia_semana:0,hora_inicio:"20:00",hora_fim:"21:00"}]})).status,200);
+      assert.equal((await api("/turmas/"+tr.id,"PUT",{horarios:[]})).status,200);
+      assert.equal(await modelos.HorarioTurma.count({where:{turma_id:tr.id}}),0);
+    });
+
+    await t.test("Duas reservas concorrentes não duplicam horário do mesmo treinador", async () => {
+      const a=await turma(), b=await turma();
+      const horarios=[{dia_semana:4,hora_inicio:"08:00",hora_fim:"09:00"}];
+      const respostas=await Promise.all([api("/turmas/"+a.id,"PUT",{horarios}),api("/turmas/"+b.id,"PUT",{horarios})]);
+      assert.deepEqual(respostas.map(r=>r.status).sort(),[200,400]);
+    });
+
+    await t.test("Troca de treinador revalida a grade e exclusão remove horários vinculados", async () => {
+      const u=await usuario("TREINADOR");
+      const outro=await criar("treinadores",{usuario_id:u.id,especializacao:"Boxe",data_ingresso:"2026-01-01"});
+      const horarios=[{dia_semana:3,hora_inicio:"10:00",hora_fim:"11:00"}];
+      const tr=await criar("turmas",{modalidade_id:modalidade.id,treinador_id:outro.id,nivel:prefix,capacidade:2,local:"Sala",horarios});
+      const minha=await turma();
+      assert.equal((await api("/turmas/"+minha.id,"PUT",{horarios})).status,200);
+      assert.equal((await api("/turmas/"+tr.id,"PUT",{treinador_id:treinador.id})).status,400);
+      assert.equal((await modelos.Turma.findByPk(tr.id)).treinador_id,outro.id);
+      assert.equal((await api("/turmas/"+tr.id,"DELETE")).status,204);
+      assert.equal(await modelos.HorarioTurma.count({where:{turma_id:tr.id}}),0);
+    });
+
+    await t.test("Falha ao substituir horários desfaz também a alteração da turma", async () => {
+      const tr=await turma();
+      const horarios=[{dia_semana:5,hora_inicio:"09:00",hora_fim:"10:00"}];
+      assert.equal((await api("/turmas/"+tr.id,"PUT",{horarios})).status,200);
+      modelos.HorarioTurma.addHook("beforeBulkCreate","falha-grade",()=>{throw new Error("Falha controlada");});
+      try {
+        assert.equal((await api("/turmas/"+tr.id,"PUT",{nivel:"Não salvar",horarios:[{dia_semana:6,hora_inicio:"10:00",hora_fim:"11:00"}]})).status,500);
+        assert.equal((await modelos.Turma.findByPk(tr.id)).nivel,tr.nivel);
+        assert.equal((await modelos.HorarioTurma.findOne({where:{turma_id:tr.id}})).dia_semana,5);
+      } finally { modelos.HorarioTurma.removeHook("beforeBulkCreate","falha-grade"); }
+    });
+
+    await t.test("Área do treinador lista somente suas turmas e seus alunos, sem dados pessoais extras", async () => {
+      const minha = await turma(4);
+      await api("/turmas/"+minha.id,"PUT",{horarios:[{dia_semana:1,hora_inicio:"17:00",hora_fim:"18:00"}]});
+      await criar("inscricoes", inscricao(a1, minha));
+      await criar("inscricoes", inscricao(a2, minha, "cancelada"));
+      const outroUsuario = await usuario("TREINADOR");
+      const outro = await criar("treinadores", { usuario_id: outroUsuario.id, especializacao: "Boxe", data_ingresso: "2026-01-01" });
+      const alheia = await criar("turmas", { modalidade_id: modalidade.id, treinador_id: outro.id, nivel: "Outra turma", local: "Outra sala", capacidade: 5 });
+      await criar("inscricoes", inscricao(a3, alheia));
+      const login = await api("/login", "POST", { email: contaTreinador.email, senha: "123456" }, null);
+      const resposta = await api("/treinador/turmas?treinador_id=" + outro.id, "GET", undefined, login.body.token);
+      assert.equal(resposta.status, 200);
+      assert.ok(resposta.body.some(t=>t.id===minha.id));
+      assert.ok(!resposta.body.some(t=>t.id===alheia.id));
+      const minhaResposta=resposta.body.find(t=>t.id===minha.id);
+      assert.equal(minhaResposta.horarios[0].hora_inicio,"17:00:00");
+      assert.deepEqual(minhaResposta.inscricoes.map(i => i.aluno_id).sort((a,b)=>a-b), [a1.id,a2.id].sort((a,b)=>a-b));
+      assert.deepEqual(Object.keys(minhaResposta.inscricoes[0].aluno).sort(), ["id", "matricula", "usuario"]);
+      assert.deepEqual(Object.keys(minhaResposta.inscricoes[0].aluno.usuario), ["nome"]);
+      const loginOutro = await api("/login", "POST", { email: outroUsuario.email, senha: "123456" }, null);
+      const deOutro = await api("/treinador/turmas", "GET", undefined, loginOutro.body.token);
+      assert.deepEqual(deOutro.body.map(t=>t.id), [alheia.id]);
+      const semCadastro = await usuario("TREINADOR");
+      const loginSemCadastro = await api("/login", "POST", { email: semCadastro.email, senha: "123456" }, null);
+      assert.deepEqual((await api("/treinador/turmas", "GET", undefined, loginSemCadastro.body.token)).body, []);
+      const loginAluno = await api("/login", "POST", { email: a1.conta.email, senha: "123456" }, null);
+      const minhasInscricoes=await api("/inscricoes","GET",undefined,loginAluno.body.token);
+      assert.equal(minhasInscricoes.body.find(i=>i.turma_id===minha.id).turma.horarios[0].hora_fim,"18:00:00");
+      assert.equal((await api("/treinador/turmas", "GET", undefined, loginAluno.body.token)).status, 403);
+      assert.equal((await api("/treinador/turmas", "GET", undefined, admin)).status, 403);
+      assert.equal((await api("/treinador/turmas", "GET", undefined, null)).status, 401);
+      assert.equal((await api("/turmas/" + minha.id, "PUT", { capacidade: 10 }, login.body.token)).status, 403);
+      assert.equal((await api("/alunos/" + a1.id, "GET", undefined, login.body.token)).status, 403);
+    });
+
     await t.test("Matrículas automáticas são únicas e sequenciais em cadastros concorrentes", async () => {
       const ano = require("../src/utils/validacoes").hoje().slice(0, 4);
       const matriculas = [a1, a2, a3].map(a => a.matricula);

@@ -1,12 +1,13 @@
-module.exports = ({ Usuario, Aluno, Treinador, Plano, Contrato, Modalidade, Turma }) => {
+module.exports = ({ Usuario, Aluno, Treinador, Plano, Contrato, Modalidade, Turma, HorarioTurma }) => {
   const includesTurma = [
+    { model: HorarioTurma, as: "horarios", separate:true, order:[["dia_semana","ASC"],["hora_inicio","ASC"]] },
     { model: Modalidade, as: "modalidade" },
     { model: Treinador, as: "treinador", include: [{ model: Usuario, as: "usuario", attributes: ["id", "nome", "email"] }] },
   ];
 
   const includesInscricao = [
     { model: Aluno, as: "aluno", include: [{ model: Usuario, as: "usuario", attributes: ["id", "nome", "email"] }] },
-    { model: Turma, as: "turma", include: [{ model: Modalidade, as: "modalidade" }] },
+    { model: Turma, as: "turma", include: [{ model: Modalidade, as: "modalidade" }, { model: HorarioTurma, as: "horarios", separate:true, order:[["dia_semana","ASC"],["hora_inicio","ASC"]] }] },
   ];
 
   const includesContrato = [

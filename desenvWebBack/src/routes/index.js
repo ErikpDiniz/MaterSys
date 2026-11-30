@@ -7,6 +7,11 @@ module.exports = (modelos) => {
   router.use(require("./authRoutes")(auth));
   router.use(autenticar);
   router.get("/auth/me", (req, res) => res.json({ usuario: req.usuario }));
+  const treinador = require("../services/treinadorService")(modelos);
+  router.get("/treinador/turmas", async (req, res) => {
+    if (req.usuario.perfil !== "TREINADOR") return res.status(403).json({ mensagem: "Área exclusiva do treinador." });
+    res.json(await treinador.turmas(req.usuario));
+  });
 
   for (const nome of ["usuarios", "planos", "contratos", "alunos", "treinadores", "modalidades", "turmas", "inscricoes"]) {
     const recurso = Router();
