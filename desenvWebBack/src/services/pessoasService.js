@@ -1,4 +1,6 @@
 const bcrypt = require("bcryptjs");
+const { Op } = require("sequelize");
+const gerarMatricula = require("./matriculas");
 module.exports = context => {
   const { Usuario, Aluno, Treinador, Inscricao, sequelize, erro, id, texto, data, booleano, situacao, buscar, includesAluno, includesTreinador } = context;
   async function dadosUsuario(body, novo) {
@@ -21,10 +23,9 @@ module.exports = context => {
 
   function dadosAluno(body, novo) {
     const d = {};
-    if (novo || body.matricula !== undefined) d.matricula = texto(body.matricula, "Matrícula", 50);
-    if (novo || body.nascimento !== undefined) d.nascimento = data(body.nascimento, "Data de nascimento");
+    if (novo || body.nascimento !== undefined) d.nascimento = data(body.nascimento, "Data de nascimento", true);
     if (body.telefone !== undefined) d.telefone = body.telefone ? texto(body.telefone, "Telefone", 20, true) : null;
-    if (novo || body.data_ingresso !== undefined) d.data_ingresso = data(body.data_ingresso, "Data de ingresso");
+    if (novo || body.data_ingresso !== undefined) d.data_ingresso = data(body.data_ingresso, "Data de ingresso", true);
     if (body.situacao !== undefined) d.situacao = situacao(body.situacao, ["ativo", "inativo", "trancado"]);
     return d;
   }
@@ -35,7 +36,7 @@ module.exports = context => {
     const d = {};
     if (novo || body.especializacao !== undefined) d.especializacao = texto(body.especializacao, "Especialização", 100);
     if (body.apresentacao !== undefined) d.apresentacao = body.apresentacao ? texto(body.apresentacao, "Apresentação", 5000, true) : null;
-    if (novo || body.data_ingresso !== undefined) d.data_ingresso = data(body.data_ingresso, "Data de ingresso");
+    if (novo || body.data_ingresso !== undefined) d.data_ingresso = data(body.data_ingresso, "Data de ingresso", true);
     return d;
   }
   async function cancelarInscricoes(alunoId, transaction) {
@@ -87,10 +88,12 @@ module.exports = context => {
       obter: (valor) => Aluno.findByPk(id(valor), { include: includesAluno }).then(res => { if (!res) throw erro("Aluno não encontrado.", 404); return res; }),
       async criar(body) {
         const d = dadosAluno(body, true);
+        if (d.nascimento > d.data_ingresso) throw erro("A data de nascimento não pode ser posterior à data de ingresso.");
         return sequelize.transaction(async transaction => {
           const usuario = await buscar(Usuario, body.usuario_id, { transaction, lock: transaction.LOCK.UPDATE });
           if (usuario.perfil !== "ALUNO" || !usuario.ativo) throw erro("Selecione uma conta ativa com perfil ALUNO.");
-          const registro = await Aluno.create({ ...d, usuario_id: usuario.id }, { transaction });
+          const matricula = await gerarMatricula(sequelize, transaction);
+          const registro = await Aluno.create({ ...d, matricula, usuario_id: usuario.id }, { transaction });
           if (registro.situacao !== "ativo") await usuario.update({ ativo: false }, { transaction });
           return Aluno.findByPk(registro.id, { include: includesAluno, transaction });
         });
@@ -104,6 +107,9 @@ module.exports = context => {
           const contas = new Map();
           for (const contaId of contaIds) contas.set(contaId, await buscar(Usuario, contaId, { transaction, lock: transaction.LOCK.UPDATE }));
           const registro = await buscar(Aluno, valor, { transaction, lock: transaction.LOCK.UPDATE });
+          if (body.matricula !== undefined && body.matricula !== registro.matricula) throw erro("A matrícula é gerada automaticamente e não pode ser alterada.");
+          if ((d.nascimento || registro.nascimento) > (d.data_ingresso || registro.data_ingresso)) throw erro("A data de nascimento não pode ser posterior à data de ingresso.");
+          if (d.data_ingresso !== undefined && await Inscricao.count({ where: { aluno_id: registro.id, data_inscricao: { [Op.lt]: d.data_ingresso } }, transaction })) throw erro("A data de ingresso não pode ser posterior às inscrições do aluno.");
           if (registro.usuario_id !== anterior.usuario_id) throw erro("O cadastro foi alterado. Atualize a página e tente novamente.", 409);
           if (body.usuario_id !== undefined) {
             const usuario = contas.get(id(body.usuario_id));

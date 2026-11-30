@@ -6,6 +6,7 @@ export function useCadastros(admin) {
   const [dados, setDados] = useState(vazio);
   const [falhas, setFalhas] = useState({});
   const [carregando, setCarregando] = useState(true);
+  const [atualizadoEm, setAtualizadoEm] = useState(null);
   const requisicaoAtual = useRef(null);
   const carregar = useCallback(async () => {
     requisicaoAtual.current?.abort();
@@ -20,8 +21,8 @@ export function useCadastros(admin) {
       if (resposta.status === "fulfilled") listas[nomes[i]] = resposta.value;
       else erros[nomes[i]] = resposta.reason?.message || "Não foi possível carregar os registros.";
     });
-    setDados(listas); setFalhas(erros); setCarregando(false);
+    setDados(listas); setFalhas(erros); setAtualizadoEm(new Date()); setCarregando(false);
   }, [admin]);
   useEffect(() => { carregar(); return () => requisicaoAtual.current?.abort(); }, [carregar]);
-  return { dados, falhas, carregando, carregar };
+  return { dados, falhas, carregando, carregar, atualizadoEm };
 }

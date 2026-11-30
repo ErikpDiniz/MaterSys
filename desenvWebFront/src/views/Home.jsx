@@ -1,4 +1,8 @@
 import { useState } from "react";
+import Dashboard from "./Dashboard.jsx";
+import Icone from "../components/Icone.jsx";
+import ConfirmarExclusao from "../components/ConfirmarExclusao.jsx";
+import { nomeRegistro } from "../utils/listagens.js";
 import { useAuth } from "../auth/AuthContext.jsx";
 import { useCadastros } from "../hooks/useCadastros";
 import { salvarCadastro, excluirCadastro } from "../services/cadastroService";
@@ -11,18 +15,21 @@ import CadastroLista from "../components/CadastroLista.jsx";
 export default function Home() {
   const { usuario, logout } = useAuth();
   const admin = usuario.perfil === "ADMIN";
-  const { dados, falhas, carregando, carregar } = useCadastros(admin);
-  const [aba, setAba] = useState("planos");
+  const { dados, falhas, carregando, carregar, atualizadoEm } = useCadastros(admin);
+  const [aba, setAba] = useState(admin ? "dashboard" : "planos");
   const [erro, setErro] = useState("");
   const [aviso, setAviso] = useState("");
   const [salvando, setSalvando] = useState(false);
   const [form, setForm] = useState(null);
   const [edicao, setEdicao] = useState(null);
+  const [exclusao, setExclusao] = useState(null);
+  const [erroExclusao, setErroExclusao] = useState("");
   const campo = (nome, valor) => setForm(atual => ({ ...atual, [nome]: valor }));
   function trocarAba(nome) { setAba(nome); setForm(null); setErro(""); setAviso(""); }
-  function abrir(registro) {
+  function abrir(registro, recurso = aba) {
+    setAba(recurso);
     setErro(""); setAviso(""); setEdicao(registro?.id || null);
-    setForm(abrirCadastro(aba, registro));
+    setForm(abrirCadastro(recurso, registro));
   }
   async function salvar(event) {
     event.preventDefault(); setErro(""); setAviso("");
@@ -36,25 +43,27 @@ export default function Home() {
     } catch (error) { setErro(error.message); }
     finally { setSalvando(false); }
   }
-  async function excluir(registro) {
-    if (!window.confirm("Excluir este registro? Esta ação não pode ser desfeita.")) return;
+  function excluir(registro) { setErroExclusao(""); setExclusao(registro); }
+  async function confirmarExclusao() {
+    const registro = exclusao;
     setSalvando(true); setErro(""); setAviso("");
-    try { await excluirCadastro(aba, registro.id); await carregar(); setAviso("Registro excluído."); }
-    catch (error) { setErro(error.message); }
+    try { await excluirCadastro(aba, registro.id); setExclusao(null); await carregar(); setAviso("Registro excluído."); }
+    catch (error) { setErroExclusao(error.message); }
     finally { setSalvando(false); }
   }
   const falhasOutras = Object.keys(falhas).filter(nome => nome !== aba);
   return <AcademiaLayout usuario={usuario} logout={logout} aba={aba} trocarAba={trocarAba}>
+    {exclusao && <ConfirmarExclusao nome={nomeRegistro(aba,exclusao)} ocupado={salvando} confirmar={confirmarExclusao} cancelar={() => setExclusao(null)} erro={erroExclusao}/> }
     <header className="workspace-header">
-      <div><p className="eyebrow red">SEU ESPAÇO NA IRONGATE</p><h1>{titulos[aba]}</h1><p className="muted">{admin ? "Gerencie os cadastros da academia." : aba === "inscricoes" ? "Consulte suas inscrições nas turmas." : aba === "turmas" ? "Veja as turmas disponíveis na academia." : aba === "modalidades" ? "Modalidades oferecidas pela academia." : aba === "contratos" ? "Consulte seus contratos." : "Consulte os planos disponíveis."}</p></div>
-      {admin && !form && <button className="primary" disabled={carregando || Boolean(falhas[aba])} onClick={() => abrir()}>+ Novo registro</button>}
+      <div><p className="eyebrow red">SEU ESPAÇO NA IRONGATE</p><h1>{aba === "dashboard" ? "Visão geral" : titulos[aba]}</h1><p className="muted">{aba === "dashboard" ? "Acompanhe o ritmo da academia em um só lugar." : admin ? "Gerencie os cadastros da academia." : aba === "inscricoes" ? "Consulte suas inscrições nas turmas." : aba === "turmas" ? "Veja as turmas disponíveis na academia." : aba === "modalidades" ? "Modalidades oferecidas pela academia." : aba === "contratos" ? "Consulte seus contratos." : "Consulte os planos disponíveis."}</p></div>
+      <div className="header-actions"><button className="secondary icon-action" disabled={carregando} onClick={carregar} aria-label="Atualizar dados"><Icone nome="atualizar" tamanho={17}/><span>Atualizar</span></button>{admin && !form && <button className="primary" disabled={carregando || Boolean(falhas[aba === "dashboard" ? "alunos" : aba])} onClick={() => abrir(undefined, aba === "dashboard" ? "alunos" : aba)}><Icone nome="mais" tamanho={18}/>{aba === "dashboard" ? "Novo aluno" : "Novo registro"}</button>}</div>
     </header>
     {erro && <p className="notice error" role="alert">{erro}</p>}
     {aviso && <p className="notice success" role="status">{aviso}</p>}
     {falhasOutras.length > 0 && <p className="notice error" role="alert">Não foi possível carregar: {falhasOutras.map(nome => titulos[nome]).join(", ")}. <button className="text-button" onClick={carregar}>Tentar novamente</button></p>}
-    {form ? <CadastroFormulario aba={aba} form={form} dados={dados} edicao={edicao} salvando={salvando} campo={campo} salvar={salvar} cancelar={() => { setForm(null); setErro(""); }} />
+    {aba === "dashboard" && admin ? <Dashboard dados={dados} falhas={falhas} carregando={carregando} atualizadoEm={atualizadoEm} navegar={trocarAba} novo={nome => abrir(undefined, nome)} /> : form ? <CadastroFormulario aba={aba} form={form} dados={dados} edicao={edicao} salvando={salvando} campo={campo} salvar={salvar} cancelar={() => { setForm(null); setErro(""); }} />
       : carregando ? <p role="status">Carregando cadastros…</p>
       : falhas[aba] ? <div className="notice error" role="alert">{falhas[aba]} <button className="text-button" onClick={carregar}>Tentar novamente</button></div>
-      : <CadastroLista aba={aba} dados={dados} usuario={usuario} admin={admin} salvando={salvando} abrir={abrir} excluir={excluir} carregar={carregar} />}
+      : <CadastroLista key={aba} aba={aba} dados={dados} usuario={usuario} admin={admin} salvando={salvando} abrir={abrir} excluir={excluir} falhas={falhas} />}
   </AcademiaLayout>;
 }

@@ -44,6 +44,32 @@ test("Regressões QOL: permissões, vínculos e vagas concorrentes", { skip: !pr
     treinador = await criar("treinadores", { usuario_id: contaTreinador.id, especializacao: "Boxe", data_ingresso: "2026-01-01" });
     modalidade = await criar("modalidades", { nome: prefix });
 
+    await t.test("Matrículas automáticas são únicas e sequenciais em cadastros concorrentes", async () => {
+      const ano = require("../src/utils/validacoes").hoje().slice(0, 4);
+      const matriculas = [a1, a2, a3].map(a => a.matricula);
+      assert.equal(new Set(matriculas).size, 3);
+      assert.ok(matriculas.every(m => m.startsWith(ano) && /^\d{6,}$/.test(m)));
+      const numeros = matriculas.map(m => Number(m.slice(4))).sort((a, b) => a - b);
+      assert.deepEqual(numeros, [numeros[0], numeros[0] + 1, numeros[0] + 2]);
+      assert.equal((await api("/alunos/" + a1.id, "PUT", { matricula: "alterada" })).status, 400);
+      assert.equal((await modelos.Aluno.findByPk(a1.id)).matricula, a1.matricula);
+    });
+
+    await t.test("API rejeita datas futuras e relações de datas inconsistentes", async () => {
+      for (const campo of ["nascimento", "data_ingresso"]) {
+        assert.equal((await api("/alunos/" + a1.id, "PUT", { [campo]: "9999-12-31" })).status, 400);
+      }
+      assert.equal((await api("/alunos/" + a1.id, "PUT", { nascimento: "2026-02-01" })).status, 400);
+      assert.equal((await api("/treinadores/" + treinador.id, "PUT", { data_ingresso: "9999-12-31" })).status, 400);
+      const tr = await turma(3);
+      assert.equal((await api("/inscricoes", "POST", { ...inscricao(a1, tr), data_inscricao: "9999-12-31" })).status, 400);
+      assert.equal((await api("/inscricoes", "POST", { ...inscricao(a1, tr), data_inscricao: "2025-12-31" })).status, 400);
+      await criar("inscricoes", { ...inscricao(a1, tr), data_inscricao: "2026-01-10" });
+      assert.equal((await api("/alunos/" + a1.id, "PUT", { data_ingresso: "2026-02-01" })).status, 400);
+      const plano = await modelos.Plano.findOne();
+      assert.equal((await api("/contratos", "POST", { usuario_id: a1.usuario_id, plano_id: plano.id, data_inicio: "2090-01-01", data_fim: "2091-01-01", data_assinatura: "9999-12-31" })).status, 400);
+    });
+
     await t.test("Aluno e treinador não consultam cadastros pessoais de terceiros", async () => {
       for (const conta of [a1.conta, contaTreinador]) {
         const login = await api("/login", "POST", { email: conta.email, senha: "123456" }, null);

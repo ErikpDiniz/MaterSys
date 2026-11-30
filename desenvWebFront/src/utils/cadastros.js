@@ -1,5 +1,5 @@
 import { padroes, camposData } from "../constants/cadastros.js";
-import { exibirData, converterData } from "./datas.js";
+import { exibirData, converterData, validarDatas } from "./datas.js";
 export function abrirCadastro(nome, registro) {
   const form = { ...padroes[nome] };
   for (const campo of Object.keys(form)) if (registro?.[campo] !== undefined) form[campo] = registro[campo];
@@ -11,7 +11,8 @@ export function prepararCadastro(nome, form, edicao) {
   // Somente campos editáveis; nunca devolve associações ou metadados à API.
   const body = Object.fromEntries(Object.keys(padroes[nome]).map(campo => [campo, form[campo]]));
   for (const campo of camposData) if (campo in body) body[campo] = converterData(body[campo]);
-  if (body.data_inicio && body.data_fim && body.data_fim < body.data_inicio) throw new Error("A data de término deve ser igual ou posterior à de início.");
+  validarDatas(body);
+  if (nome === "alunos") delete body.matricula;
   if (nome === "usuarios" && edicao && !body.senha) delete body.senha;
   for (const campo of ["usuario_id", "plano_id", "modalidade_id", "treinador_id", "aluno_id", "turma_id", "capacidade"]) {
     if (campo in body) body[campo] = Number(body[campo]);

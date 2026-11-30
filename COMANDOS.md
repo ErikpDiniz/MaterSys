@@ -133,3 +133,22 @@ Após atualizar o projeto, execute `npm run db:migrate` no backend. A migration 
 ### Desativação integrada
 
 Desativar um usuário também inativa seu cadastro de Aluno e cancela suas inscrições ativas, liberando as vagas. Um aluno trancado mantém essa situação. Criar ou marcar um Aluno como inativo/trancado desativa sua conta; inscrições ativas existentes são canceladas. Essas mudanças são feitas na mesma transação. Reativar a conta reativa um Aluno inativo, mas preserva trancamentos; marcar o Aluno como ativo reativa a conta. Nenhuma reativação restaura inscrições canceladas: a reinscrição precisa ser feita explicitamente, sujeita às vagas disponíveis. Contratos e registros históricos são preservados.
+
+
+## 8. Dashboard e navegação
+
+O administrador entra pelo dashboard, com alunos ativos, contratos ativos, turmas, vagas disponíveis e mensalidades contratadas. A soma das mensalidades representa os valores dos contratos com situação ATIVO; não representa pagamentos recebidos e não altera a situação dos contratos pela data de término.
+
+As listagens permitem busca, filtros por situação e páginas de até 10 registros. No celular, abra o menu pelo botão no topo. O botão Atualizar consulta novamente a API.
+
+O dashboard usa as rotas existentes, sem dependências adicionais. Para iniciar, siga os passos de backend e frontend acima; para conferir o frontend, execute `npm test` e `npm run build` em `desenvWebFront`.
+
+## 9. Matrículas, alunos por turma e datas
+
+Após atualizar, execute `npm run db:migrate` no backend para criar o contador de matrículas. Novos alunos recebem automaticamente o ano do cadastro seguido da sequência: 202601, 202602… Depois de 202699, continua em 2026100. Em outro ano, a sequência começa em 01. O ano e a data atual seguem o horário de São Paulo.
+
+As matrículas existentes são preservadas e não podem ser editadas pelo cadastro. A numeração considera números já utilizados no ano, funciona com cadastros simultâneos e não reutiliza a matrícula de um aluno excluído após a implantação do contador.
+
+Em Turmas, o administrador pode usar **Ver alunos** para consultar nomes, matrículas, datas e situação das inscrições. A janela começa pelas inscrições ativas e permite buscar e consultar também inativas/canceladas. Os acessos dos demais perfis continuam restritos aos registros já autorizados.
+
+Nascimento, ingresso de aluno/treinador, inscrição e assinatura não aceitam datas futuras. O nascimento não pode ser posterior ao ingresso, e a inscrição não pode ser anterior ao ingresso do aluno. Mudar o ingresso também respeita inscrições já existentes. A vigência de um contrato pode ser futura, mas seu término deve ser igual ou posterior ao início. As validações são feitas no frontend e na API; relações com registros existentes são conferidas pela API.

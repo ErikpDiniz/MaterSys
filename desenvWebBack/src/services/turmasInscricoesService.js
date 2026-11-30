@@ -35,7 +35,7 @@ module.exports = context => {
     const d = {};
     if (novo || body.aluno_id !== undefined) d.aluno_id = id(body.aluno_id);
     if (novo || body.turma_id !== undefined) d.turma_id = id(body.turma_id);
-    if (novo || body.data_inscricao !== undefined) d.data_inscricao = data(body.data_inscricao, "Data da inscrição");
+    if (novo || body.data_inscricao !== undefined) d.data_inscricao = data(body.data_inscricao, "Data da inscrição", true);
     if (body.situacao !== undefined) d.situacao = situacao(body.situacao, ["ativa", "inativa", "cancelada"]);
     else if (novo) d.situacao = "ativa";
     return d;
@@ -58,6 +58,7 @@ module.exports = context => {
       const alunoInicial = await buscar(Aluno, final.aluno_id, { transaction });
       const usuario = await buscar(Usuario, alunoInicial.usuario_id, { transaction, lock: transaction.LOCK.UPDATE });
       const aluno = await buscar(Aluno, final.aluno_id, { transaction, lock: transaction.LOCK.UPDATE });
+      if (final.data_inscricao < aluno.data_ingresso) throw erro("A data da inscrição não pode ser anterior à data de ingresso do aluno.");
       if (aluno.usuario_id !== usuario.id) throw erro("O cadastro do aluno mudou. Atualize a página e tente novamente.", 409);
 
       // Bloqueia origem e destino em ordem fixa para transferências concorrentes.
