@@ -17,7 +17,7 @@ export function filtrarRegistros(registros, aba, busca = "", situacao = "todas")
   const termos = normalizar(busca).trim().split(/\s+/).filter(Boolean);
   return registros.filter(r => {
     if (situacao !== "todas" && situacaoRegistro(aba, r) !== situacao) return false;
-    const texto = normalizar([nomeRegistro(aba, r), r.id, r.email, r.usuario?.email, r.aluno?.email, r.matricula, r.telefone, r.especializacao, r.descricao, r.local, r.nivel, r.horario_semanal, formatarHorarios(r), r.modalidade?.nome, r.plano?.nome, r.treinador?.usuario?.nome, r.turma?.modalidade?.nome, r.turma?.nivel].filter(v => v !== undefined && v !== null).join(" "));
+    const texto = normalizar([nomeRegistro(aba, r), r.id, r.email, r.usuario?.email, r.aluno?.email, r.matricula, r.telefone, r.especializacao, r.descricao, r.local, r.nivel, r.horario_semanal, aba === "turmas" ? formatarHorarios(r) : null, r.modalidade?.nome, r.plano?.nome, r.treinador?.usuario?.nome, r.turma?.modalidade?.nome, r.turma?.nivel].filter(v => v !== undefined && v !== null).join(" "));
     return termos.every(termo => texto.includes(termo));
   });
 }

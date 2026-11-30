@@ -61,3 +61,7 @@ test("Busca encontra matrícula, plano e modalidade por seus vínculos", () => {
   assert.equal(filtrarRegistros([{ id: 1, status: "ATIVO", aluno: { nome: "Ana" }, plano: { nome: "Premium" } }], "contratos", "Ana Premium", "ativo").length, 1);
   assert.equal(filtrarRegistros([{ aluno_id: 1, situacao: "ativa", aluno: { usuario: { nome: "João" } }, turma: { modalidade: { nome: "Jiu-Jitsu" }, nivel: "Iniciante" } }], "inscricoes", "joao jiu").length, 1);
 });
+test("Busca por horários pendentes encontra somente turmas sem horário", () => {
+  assert.equal(filtrarRegistros([{ nome: "Ana" }], "usuarios", "horários pendentes").length, 0);
+  assert.equal(filtrarRegistros([{ nivel: "Iniciante", horarios: [] }], "turmas", "horários pendentes").length, 1);
+});

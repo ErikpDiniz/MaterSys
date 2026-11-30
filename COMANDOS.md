@@ -90,8 +90,8 @@ As contas são criadas pelos seeds de desenvolvimento. ADMIN_SEED_EMAIL e ADMIN_
 cd "$env:USERPROFILE\Documents\GitHub\MaterSys\desenvWebBack"
 
 # Teste login, permissões e cadastros.
-# O banco deve estar configurado com migrations e seeds aplicados.
-# Os testes criam e removem somente seus próprios registros temporários.
+# O PostgreSQL deve estar aberto e o usuário do .env precisa poder criar bancos.
+# O comando cria um banco temporário, aplica migrations e seeds e o remove ao terminar.
 npm test
 
 # Confira as migrations aplicadas.
@@ -228,3 +228,30 @@ A rota `GET /aluno/turmas` retorna o catálogo com contagem de vagas e apenas a 
 A confirmação exige cadastro de aluno ativo, contrato ativo, limite de modalidades e vaga. Duas solicitações concorrentes não ultrapassam a capacidade nem geram inscrição duplicada. Se houver uma inscrição anterior inativa/cancelada, a confirmação reativa o mesmo registro com a data da reinscrição e verifica novamente todos os limites. A situação ativa já existente retorna mensagem de inscrição duplicada.
 
 As vagas exibidas podem mudar enquanto outro usuário se inscreve; a API sempre confere novamente ao confirmar. A administração continua responsável por cancelamentos e alterações gerais de inscrições. Esta funcionalidade não exige novas tabelas, migrations ou seeds.
+
+## 17. Dados fictícios para apresentação
+
+As contas fictícias seguem o padrão dos cadastros existentes: alunos com emails `@gmail.com` e treinadores com `@irongate.com`. Os contratos usam os planos Básico, Standard e Premium existentes, e os locais seguem os nomes normais da academia, sem sufixos. Os vínculos dos cadastros existentes são preservados.
+
+Todas as contas fictícias abaixo usam a senha `123456`, apenas para demonstração local:
+
+| Conta | Perfil / exemplo |
+| --- | --- |
+| marina@gmail.com | Aluna Premium ilimitada, com 3 modalidades |
+| lucas@gmail.com | Aluno Básico, com duas turmas de Jiu-Jitsu (uma modalidade); tentar outra modalidade demonstra o bloqueio |
+| ana@gmail.com | Aluna Standard, com duas modalidades |
+| larissa@gmail.com | Aluna ativa sem contrato; tentativa de inscrição exige contratar um plano |
+| pedro@irongate.com | Treinador de Jiu-Jitsu, com duas turmas |
+| felipe@irongate.com | Treinador de Muay Thai e Defesa Pessoal |
+| igor@irongate.com | Treinador de Boxe; a turma Iniciante está lotada |
+
+Há também alunos inativos/trancados com contratos cancelados/encerrados, inscrições históricas e avisos por turma. As turmas de demonstração possuem horários estruturados e respeitam capacidade, limites dos planos e conflitos de treinador.
+
+Para adicionar este conjunto em outro banco local já configurado, execute dentro de `desenvWebBack`:
+
+```powershell
+# Requer migrations aplicadas e banco local configurado no .env.
+node scripts/popular-demo.js
+```
+
+O script executa uma transação, não altera contas existentes e não duplica o conjunto ao rodar novamente. Se apenas parte das contas já existir, interrompe sem gravar. Ele não deve ser executado em produção. Os dados ficam disponíveis após atualizar a página ou entrar novamente na conta.
