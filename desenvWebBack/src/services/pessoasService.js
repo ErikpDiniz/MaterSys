@@ -102,6 +102,7 @@ module.exports = context => {
         const d = dadosAluno(body, false);
         return sequelize.transaction(async transaction => {
           const anterior = await buscar(Aluno, valor, { transaction });
+          if (body.usuario_id !== undefined && id(body.usuario_id) !== anterior.usuario_id) throw erro("A conta vinculada ao aluno não pode ser trocada. Edite os dados em Usuários.");
           // Conta antes do aluno: mesma ordem dos bloqueios de inscrição/desativação.
           const contaIds = [...new Set([anterior.usuario_id, ...(body.usuario_id !== undefined ? [id(body.usuario_id)] : [])])].sort((a, b) => a - b);
           const contas = new Map();
@@ -147,6 +148,8 @@ module.exports = context => {
       async atualizar(valor, body) {
         const d = dadosTreinador(body, false);
         return sequelize.transaction(async transaction => {
+          const anterior = await buscar(Treinador, valor, { transaction });
+          if (body.usuario_id !== undefined && id(body.usuario_id) !== anterior.usuario_id) throw erro("A conta vinculada ao treinador não pode ser trocada. Edite os dados em Usuários.");
           if (body.usuario_id !== undefined) {
             const usuario = await buscar(Usuario, body.usuario_id, { transaction, lock: transaction.LOCK.UPDATE });
             if (usuario.perfil !== "TREINADOR") throw erro("Selecione uma conta com perfil TREINADOR.");

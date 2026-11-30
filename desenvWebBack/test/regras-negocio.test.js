@@ -44,6 +44,67 @@ test("Regressões QOL: permissões, vínculos e vagas concorrentes", { skip: !pr
     treinador = await criar("treinadores", { usuario_id: contaTreinador.id, especializacao: "Boxe", data_ingresso: "2026-01-01" });
     modalidade = await criar("modalidades", { nome: prefix });
 
+    await t.test("Vínculos de identidade não transferem inscrições e turmas para outra conta", async () => {
+      const outroAluno=await usuario(), outroTreinador=await usuario("TREINADOR");
+      assert.equal((await api("/alunos/"+a1.id,"PUT",{usuario_id:outroAluno.id})).status,400);
+      assert.equal((await modelos.Aluno.findByPk(a1.id)).usuario_id,a1.usuario_id);
+      assert.equal((await api("/treinadores/"+treinador.id,"PUT",{usuario_id:outroTreinador.id})).status,400);
+      assert.equal((await modelos.Treinador.findByPk(treinador.id)).usuario_id,contaTreinador.id);
+      assert.equal((await api("/alunos/"+a1.id,"PUT",{usuario_id:a1.usuario_id,telefone:"11988887777"})).status,200);
+      assert.equal((await api("/treinadores/"+treinador.id,"PUT",{usuario_id:contaTreinador.id,especializacao:"Boxe"})).status,200);
+    });
+
+    await t.test("Aluno e treinador são impedidos de criar, editar e excluir em todas as rotas administrativas", async () => {
+      for (const conta of [a1.conta,contaTreinador]) {
+        const token=(await api("/login","POST",{email:conta.email,senha:"123456"},null)).body.token;
+        for (const recurso of ["usuarios","alunos","treinadores","planos","contratos","modalidades","turmas","inscricoes"]) {
+          for (const method of ["POST","PUT","DELETE"]) {
+            const route="/"+recurso+(method === "POST" ? "" : "/1");
+            assert.equal((await api(route,method,method === "DELETE" ? undefined : {},token)).status,403,conta.perfil+" "+method+" "+route);
+          }
+        }
+      }
+    });
+
+    await t.test("Avisos respeitam turma, autor, inscrição ativa e perfil em todas as operações", async () => {
+      const minha=await turma(5);
+      const uOutro=await usuario("TREINADOR");
+      const outro=await criar("treinadores",{usuario_id:uOutro.id,especializacao:"Boxe",data_ingresso:"2026-01-01"});
+      const alheia=await criar("turmas",{modalidade_id:modalidade.id,treinador_id:outro.id,nivel:"Outra",capacidade:5,local:"Sala"});
+      const tokens={};
+      for (const u of [contaTreinador,uOutro,a1.conta,a2.conta]) tokens[u.id]=(await api("/login","POST",{email:u.email,senha:"123456"},null)).body.token;
+      const token=tokens[contaTreinador.id], alunoToken=tokens[a1.conta.id], canceladoToken=tokens[a2.conta.id];
+      const i=await criar("inscricoes",inscricao(a1,minha));
+      await criar("inscricoes",inscricao(a2,minha,"cancelada"));
+      const body={turma_id:minha.id,titulo:"Troca de horário",conteudo:"A aula começa às 19h.\nLevem água.",autor_id:uOutro.id};
+      assert.equal((await api("/avisos","POST",body,null)).status,401);
+      assert.equal((await api("/avisos","POST",body,alunoToken)).status,403);
+      assert.equal((await api("/avisos","POST",{...body,titulo:" "},token)).status,400);
+      assert.equal((await api("/avisos","POST",{...body,turma_id:alheia.id},token)).status,403);
+      const criado=await api("/avisos","POST",body,token);
+      assert.equal(criado.status,201);assert.equal(criado.body.autor_id,contaTreinador.id);
+      const avisoAdmin=await api("/avisos","POST",{...body,titulo:"Aviso da recepção"},admin);
+      const outroAviso=await api("/avisos","POST",{...body,turma_id:alheia.id,titulo:"Privado de outra turma"},tokens[uOutro.id]);
+      assert.equal(outroAviso.status,201);
+      const lista=(await api("/avisos?turma_id="+alheia.id,"GET",undefined,alunoToken)).body;
+      assert.ok(lista.some(a=>a.id===criado.body.id));assert.ok(!lista.some(a=>a.id===outroAviso.body.id));
+      assert.deepEqual(Object.keys(lista.find(a=>a.id===criado.body.id).autor).sort(),["id","nome"]);
+      assert.equal((await api("/avisos","GET",undefined,canceladoToken)).body.length,0);
+      assert.deepEqual((await api("/avisos/turmas","GET",undefined,alunoToken)).body.map(t=>t.id),[minha.id]);
+      assert.equal((await api("/avisos/"+criado.body.id,"PUT",{...body,titulo:"Ataque"},tokens[uOutro.id])).status,403);
+      assert.equal((await api("/avisos/"+criado.body.id,"DELETE",undefined,alunoToken)).status,403);
+      assert.equal((await api("/avisos/"+avisoAdmin.body.id,"PUT",body,token)).status,403);
+      assert.equal((await api("/avisos/"+criado.body.id,"PUT",{...body,turma_id:alheia.id},token)).status,400);
+      assert.equal((await api("/avisos/"+criado.body.id,"PUT",{titulo:"Atualizado",conteudo:"Mensagem revisada"},token)).status,200);
+      await api("/inscricoes/"+i.id,"PUT",{situacao:"cancelada"});
+      assert.equal((await api("/avisos","GET",undefined,alunoToken)).body.length,0);
+      await api("/turmas/"+minha.id,"PUT",{treinador_id:outro.id});
+      assert.equal((await api("/avisos/"+criado.body.id,"DELETE",undefined,token)).status,403);
+      assert.equal((await api("/avisos/"+criado.body.id,"DELETE",undefined,tokens[uOutro.id])).status,403);
+      assert.equal((await api("/avisos/"+criado.body.id,"DELETE",undefined,admin)).status,204);
+      assert.equal(await modelos.Aviso.findByPk(criado.body.id),null);
+    });
+
     await t.test("Grade estruturada salva vários dias e rejeita sobreposições sem alterar a turma", async () => {
       const tr = await turma(5);
       const horarios = [{dia_semana:0,hora_inicio:"19:00",hora_fim:"20:00"},{dia_semana:2,hora_inicio:"18:00",hora_fim:"19:30"}];

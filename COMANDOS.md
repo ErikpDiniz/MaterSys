@@ -176,3 +176,35 @@ Turmas sem horários estruturados aparecem em **Horários pendentes**. Cadastrar
 O término deve ser posterior ao início, no mesmo dia. Intervalos sobrepostos na turma ou em outras turmas do mesmo treinador são rejeitados; aulas consecutivas (19h–20h e 20h–21h) são aceitas. Trocar o treinador também revalida os horários. A API recebe a lista `horarios` junto da turma e salva tudo em uma transação; enviar uma lista vazia remove os horários, e omitir a lista em uma atualização preserva a grade. Um bloqueio transacional serializa alterações da grade para evitar reservas concorrentes do mesmo treinador. Excluir a turma remove seus horários vinculados.
 
 A agenda mostra a rotina semanal cadastrada; não controla feriados, aulas canceladas ou reposições. Inscrições inativas/canceladas não aparecem na agenda do aluno.
+
+## 12. Avisos por turma
+
+Execute `npm run db:migrate` no backend para criar a tabela `avisos`. O menu **Avisos das turmas** está disponível para os três perfis.
+
+- Administrador: publica, edita e exclui avisos de qualquer turma.
+- Treinador: publica nas turmas que leciona; edita/exclui os próprios avisos enquanto continuar responsável pela turma.
+- Aluno: consulta apenas os avisos das turmas em que tem inscrição ativa. Cancelar/inativar a inscrição remove o acesso aos avisos daquela turma.
+
+Um aviso tem turma, título (até 150 caracteres), mensagem (até 5000), autor e datas de publicação/edição. A turma não pode ser trocada depois de publicar. O mural oferece busca e filtro por turma, mostra os mais recentes primeiro e confirma antes de excluir. As permissões são verificadas pela API, incluindo a autoria; IDs enviados pelo cliente não ampliam o acesso.
+
+Os avisos são consultados dentro do sistema. Não há envio por email, notificações externas ou confirmação de leitura. Não há seed de avisos: publique mensagens reais após atualizar o banco.
+
+## 13. Resumo do aluno
+
+O aluno entra pela tela **Meu resumo**, com contratos ativos, mensalidade contratada e turmas com inscrição ativa. Cada plano mostra o valor contratado, número do contrato e datas de início/término. Se houver vários contratos ativos, todos são exibidos e suas mensalidades são somadas. A situação do contrato continua manual, sem encerramento automático pela data.
+
+As turmas mostram modalidade, nível, local, treinador e horários estruturados. Os atalhos levam à agenda, avisos, contratos e inscrições. Dados indisponíveis são sinalizados, sem serem apresentados como ausência de cadastro. Esta tela usa as consultas pessoais existentes, sem nova migration ou seed.
+
+## 14. Conferência dos fluxos e permissões
+
+A conta vinculada a um cadastro de Aluno ou Treinador fica fixa após a criação. Nome e email são alterados em **Usuários**. Isso evita transferir inscrições, histórico ou acesso às turmas para outra pessoa ao editar um cadastro. A seleção de treinador para uma turma oferece contas ativas, preservando a exibição do responsável atual mesmo se estiver inativo.
+
+Roteiro para demonstrar os fluxos:
+
+1. Administrador: cadastrar conta de aluno, vincular o cadastro de Aluno, criar contrato e inscrição ativa. A matrícula é automática. Cadastrar horários estruturados na turma.
+2. Treinador: entrar com a conta vinculada à turma; consultar alunos, agenda e publicar um aviso para a turma.
+3. Aluno: consultar Meu resumo, contrato, agenda e aviso; conferir que não aparecem ações administrativas.
+4. Administrador: cancelar uma inscrição ou inativar o aluno. A inscrição deixa de ocupar vaga; o aluno perde acesso aos avisos daquela turma após o cancelamento. Inativar a conta bloqueia o login. Contratos mantêm sua situação manual.
+5. Sair da conta e tentar abrir `/home`: o sistema volta ao login.
+
+Os testes do backend cobrem o CRUD, isolamento dos registros, operações administrativas negadas a aluno/treinador, autoria de avisos, datas, matrículas e vagas concorrentes, conflitos de horários e reversão de transações com falha. Os testes do frontend cobrem preparação de formulários, filtros, agenda e resumos. Execute `npm test` em cada pasta e `npm run build` no frontend antes da entrega.

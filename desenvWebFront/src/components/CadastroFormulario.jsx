@@ -10,8 +10,8 @@ export default function CadastroFormulario({ aba, form, dados, edicao, salvando,
     return <label className="field">{label}<input type={type} value={form[nome] ?? ""} onChange={e => campo(nome, e.target.value)} required={required} {...extra} /></label>;
   }
 
-  function select(nome, label, opcoes) {
-    return <label className="field">{label}<select value={form[nome]} onChange={e => campo(nome, e.target.value)} required><option value="" disabled>Selecione</option>{opcoes.map(([valor, texto]) => <option key={valor} value={valor}>{texto}</option>)}</select></label>;
+  function select(nome, label, opcoes, extra = {}) {
+    return <label className="field">{label}<select value={form[nome]} onChange={e => campo(nome, e.target.value)} required {...extra}><option value="" disabled>Selecione</option>{opcoes.map(([valor, texto]) => <option key={valor} value={valor}>{texto}</option>)}</select></label>;
   }
 
   return (
@@ -28,7 +28,7 @@ export default function CadastroFormulario({ aba, form, dados, edicao, salvando,
                 </>}
 
                 {aba === "alunos" && <>
-                  {select("usuario_id", "Usuário vinculado (Perfil Aluno)", dados.usuarios.filter(u => u.perfil === "ALUNO" && (u.ativo || u.id === Number(form.usuario_id)) && (!(dados.alunos || []).some(a => a.usuario_id === u.id) || u.id === Number(form.usuario_id))).map(u => [u.id, `${u.nome} (${u.email})`]))}
+                  {select("usuario_id", "Usuário vinculado (Perfil Aluno)", dados.usuarios.filter(u => u.perfil === "ALUNO" && (u.ativo || u.id === Number(form.usuario_id)) && (!(dados.alunos || []).some(a => a.usuario_id === u.id) || u.id === Number(form.usuario_id))).map(u => [u.id, `${u.nome} (${u.email})`]), { disabled: Boolean(edicao) })}
                   <label className="field">Matrícula<input value={form.matricula || "Gerada ao salvar"} readOnly/><small>Automática: ano do cadastro + sequência (202601, 202602…).</small></label>
                   {input("nascimento", "Data de nascimento", "date")}
                   {input("telefone", "Telefone (opcional)", "text", false, { maxLength: 20 })}
@@ -37,7 +37,7 @@ export default function CadastroFormulario({ aba, form, dados, edicao, salvando,
                 </>}
 
                 {aba === "treinadores" && <>
-                  {select("usuario_id", "Usuário vinculado (Perfil Treinador)", dados.usuarios.filter(u => u.perfil === "TREINADOR" && (u.ativo || u.id === Number(form.usuario_id)) && (!(dados.treinadores || []).some(t => t.usuario_id === u.id) || u.id === Number(form.usuario_id))).map(u => [u.id, `${u.nome} (${u.email})`]))}
+                  {select("usuario_id", "Usuário vinculado (Perfil Treinador)", dados.usuarios.filter(u => u.perfil === "TREINADOR" && (u.ativo || u.id === Number(form.usuario_id)) && (!(dados.treinadores || []).some(t => t.usuario_id === u.id) || u.id === Number(form.usuario_id))).map(u => [u.id, `${u.nome} (${u.email})`]), { disabled: Boolean(edicao) })}
                   {input("especializacao", "Especialização", "text", true, { maxLength: 100 })}
                   {input("data_ingresso", "Data de ingresso", "date")}
                   {input("apresentacao", "Apresentação (opcional)", "text", false, { maxLength: 5000 })}
@@ -68,7 +68,7 @@ export default function CadastroFormulario({ aba, form, dados, edicao, salvando,
 
                 {aba === "turmas" && <>
                   {select("modalidade_id", "Modalidade", dados.modalidades.map(m => [m.id, m.nome]))}
-                  {select("treinador_id", "Treinador", (dados.treinadores || []).map(t => [t.id, t.usuario?.nome || `Treinador #${t.id}`]))}
+                  {select("treinador_id", "Treinador", (dados.treinadores || []).filter(t => t.usuario?.ativo || t.id === Number(form.treinador_id)).map(t => [t.id, t.usuario?.nome || `Treinador #${t.id}`]))}
                   {input("nivel", "Nível", "text", true, { maxLength: 50 })}
                   {input("capacidade", "Capacidade (vagas)", "number", true, { min: 1, step: 1 })}
                   {input("local", "Local", "text", true, { maxLength: 255 })}

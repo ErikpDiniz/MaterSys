@@ -1,3 +1,4 @@
+import AvisosTurma from "./AvisosTurma.jsx";
 import { formatarHorarios } from "../utils/horarios.js";
 import { useCallback, useEffect, useRef, useState } from "react";
 import AgendaAulas from "../components/AgendaAulas.jsx";
@@ -35,6 +36,7 @@ export default function AreaTreinador({ usuario, logout }) {
   const visiveis = turmas.filter(t => modalidade === "todas" || String(t.modalidade?.id) === modalidade);
   const alunos = buscarAlunosTreinador(resumo.alunos, busca);
   function navegar(nome) { setAba(nome); setSelecionada(null); setBusca(""); setModalidade("todas"); }
+  if (aba === "avisos") return <AcademiaLayout usuario={usuario} logout={logout} aba={aba} trocarAba={navegar}><AvisosTurma usuario={usuario}/></AcademiaLayout>;
   return <AcademiaLayout usuario={usuario} logout={logout} aba={aba} trocarAba={navegar}>
     <header className="workspace-header"><div><p className="eyebrow red">ÁREA DO TREINADOR</p><h1>{aba === "agenda" ? "Minha agenda" : aba === "meus_alunos" ? "Meus alunos" : "Minhas turmas"}</h1><p className="muted">Olá, {usuario.nome.split(" ")[0]}. Acompanhe suas turmas e quem treina com você.</p></div><button className="secondary icon-action" disabled={carregando} onClick={carregar}><Icone nome="atualizar" tamanho={17}/>Atualizar dados</button></header>
     {carregando ? <p role="status">Carregando suas turmas…</p> : erro ? <div className="notice error" role="alert">{erro} <button className="text-button" onClick={carregar}>Tentar novamente</button></div> : <>
