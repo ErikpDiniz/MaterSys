@@ -15,9 +15,16 @@ function dinheiro(valor) {
   return Number(valor).toFixed(2);
 }
 
-function data(valor, campo) {
+function hoje() {
+  const partes = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date());
+  const obter = tipo => partes.find(p => p.type === tipo).value;
+  return `${obter("year")}-${obter("month")}-${obter("day")}`;
+}
+function data(valor, campo, semFuturo = false) {
   if (typeof valor !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(valor)
     || Number.isNaN(Date.parse(valor)) || new Date(valor).toISOString().slice(0, 10) !== valor) throw erro(campo + " inválida.");
+  if (valor < "0001-01-01") throw erro(campo + " inválida.");
+  if (semFuturo && valor > hoje()) throw erro(campo + " não pode ser posterior à data atual.");
   return valor;
 }
 
@@ -39,4 +46,4 @@ function capacidade(valor) {
   }
   return Number(valor);
 }
-module.exports = { erro, id, texto, dinheiro, data, booleano, situacao, buscar, capacidade };
+module.exports = { erro, id, texto, dinheiro, data, hoje, booleano, situacao, buscar, capacidade };

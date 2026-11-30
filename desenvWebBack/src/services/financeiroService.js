@@ -33,7 +33,7 @@ module.exports = context => {
       if (!["ATIVO", "CANCELADO", "ENCERRADO"].includes(body.status)) throw erro("Status inválido.");
       d.status = body.status;
     }
-    if (body.data_assinatura !== undefined) d.data_assinatura = body.data_assinatura === null ? null : data(body.data_assinatura, "Data da assinatura");
+    if (body.data_assinatura !== undefined) d.data_assinatura = body.data_assinatura === null ? null : data(body.data_assinatura, "Data da assinatura", true);
     if (body.observacoes !== undefined) d.observacoes = texto(body.observacoes, "Observações", 5000, true);
     return d;
   }

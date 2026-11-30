@@ -2,16 +2,16 @@ const { Op } = require("sequelize");
 
 module.exports = context => {
   const {
-    Usuario, Aluno, Treinador, Modalidade, Turma, Inscricao, sequelize,
+    Usuario, Aluno, Treinador, Modalidade, Turma, Inscricao, HorarioTurma, sequelize,
     erro, id, texto, data, situacao, capacidade, buscar, includesTurma, includesInscricao,
   } = context;
+  const horariosService = require("./horariosService")(context);
 
   function dadosTurma(body, novo) {
     const d = {};
     if (novo || body.nivel !== undefined) d.nivel = texto(body.nivel, "Nível", 50);
     if (novo || body.capacidade !== undefined) d.capacidade = capacidade(body.capacidade);
     if (novo || body.local !== undefined) d.local = texto(body.local, "Local", 255);
-    if (novo || body.horario_semanal !== undefined) d.horario_semanal = texto(body.horario_semanal || "", "Horário semanal", 5000, true);
     return d;
   }
 
@@ -35,7 +35,7 @@ module.exports = context => {
     const d = {};
     if (novo || body.aluno_id !== undefined) d.aluno_id = id(body.aluno_id);
     if (novo || body.turma_id !== undefined) d.turma_id = id(body.turma_id);
-    if (novo || body.data_inscricao !== undefined) d.data_inscricao = data(body.data_inscricao, "Data da inscrição");
+    if (novo || body.data_inscricao !== undefined) d.data_inscricao = data(body.data_inscricao, "Data da inscrição", true);
     if (body.situacao !== undefined) d.situacao = situacao(body.situacao, ["ativa", "inativa", "cancelada"]);
     else if (novo) d.situacao = "ativa";
     return d;
@@ -58,6 +58,7 @@ module.exports = context => {
       const alunoInicial = await buscar(Aluno, final.aluno_id, { transaction });
       const usuario = await buscar(Usuario, alunoInicial.usuario_id, { transaction, lock: transaction.LOCK.UPDATE });
       const aluno = await buscar(Aluno, final.aluno_id, { transaction, lock: transaction.LOCK.UPDATE });
+      if (final.data_inscricao < aluno.data_ingresso) throw erro("A data da inscrição não pode ser anterior à data de ingresso do aluno.");
       if (aluno.usuario_id !== usuario.id) throw erro("O cadastro do aluno mudou. Atualize a página e tente novamente.", 409);
 
       // Bloqueia origem e destino em ordem fixa para transferências concorrentes.
@@ -95,20 +96,30 @@ module.exports = context => {
       async obter(valor) { return buscar(Turma, valor, { include: includesTurma }); },
       async criar(body) {
         const d = dadosTurma(body, true);
+        const horarios = horariosService.validar(body.horarios === undefined ? [] : body.horarios);
         return sequelize.transaction(async transaction => {
-          const turma = await Turma.create({ ...d, ...await relacoesTurma(body, null, transaction) }, { transaction });
+          await horariosService.bloquear(transaction);
+          const relacoes = await relacoesTurma(body, null, transaction);
+          await horariosService.conferir(relacoes.treinador_id, null, horarios, transaction);
+          const turma = await Turma.create({ ...d, ...relacoes }, { transaction });
+          await horariosService.salvar(turma.id, horarios, transaction);
           return Turma.findByPk(turma.id, { include: includesTurma, transaction });
         });
       },
       async atualizar(valor, body) {
         const d = dadosTurma(body, false);
+        const novosHorarios = body.horarios === undefined ? undefined : horariosService.validar(body.horarios);
         return sequelize.transaction(async transaction => {
+          await horariosService.bloquear(transaction);
           const turma = await buscar(Turma, valor, { transaction, lock: transaction.LOCK.UPDATE });
           if (d.capacidade !== undefined && d.capacidade < await ocupacao(turma.id, transaction)) {
             throw erro("A capacidade não pode ser menor que a quantidade de inscrições ativas.");
           }
           Object.assign(d, await relacoesTurma(body, turma, transaction));
+          const horarios = novosHorarios === undefined ? (await HorarioTurma.findAll({where:{turma_id:turma.id},transaction})).map(h=>({dia_semana:h.dia_semana,hora_inicio:h.hora_inicio.slice(0,5),hora_fim:h.hora_fim.slice(0,5)})) : novosHorarios;
+          await horariosService.conferir(d.treinador_id || turma.treinador_id, turma.id, horarios, transaction);
           await turma.update(d, { transaction });
+          if (novosHorarios !== undefined) await horariosService.salvar(turma.id, novosHorarios, transaction);
           return Turma.findByPk(turma.id, { include: includesTurma, transaction });
         });
       },
